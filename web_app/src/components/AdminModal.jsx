@@ -517,6 +517,22 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
     return `${(val / (1024 * 1024)).toFixed(2)} МБ`;
   };
 
+  const extractArchivePaxSubCounts = (f) => {
+    const paxStr = String(f?.pax ?? '');
+    const paxParts = paxStr.includes('/') ? paxStr.split('/') : [];
+    const notesStr = String(f?.notes ?? '');
+    const chRaw = (f?.pax_ch !== undefined && f?.pax_ch !== null && String(f.pax_ch).trim() !== '')
+      ? String(f.pax_ch).trim()
+      : (paxParts[1] || notesStr.match(/(\d+)\s*(?:рб|дети|дет|CHD)/i)?.[1] || '0');
+    const infRaw = (f?.pax_inf !== undefined && f?.pax_inf !== null && String(f.pax_inf).trim() !== '')
+      ? String(f.pax_inf).trim()
+      : ((paxParts.length > 2 ? paxParts[2] : null) || notesStr.match(/(\d+)\s*(?:рм|млад|инф|INF)/i)?.[1] || '0');
+    return {
+      ch: chRaw || '0',
+      inf: infRaw || '0'
+    };
+  };
+
   const loadArchives = async ({
     append = false,
     search = archiveSearch,
@@ -2684,6 +2700,8 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                         })
                         .map((f, idx) => {
                           const flightAudit = getFlightAuditHistoryFromArchive(f);
+                          const { ch: chVal, inf: infVal } = extractArchivePaxSubCounts(f);
+                          const hasSubPax = Number(chVal) > 0 || Number(infVal) > 0;
                           return (
                           <tr key={f.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-850/50">
                             <td className="px-2.5 py-1.5 font-bold text-slate-900 dark:text-slate-100 font-sans whitespace-nowrap">
@@ -2704,7 +2722,15 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                               <div className="text-[10px] text-slate-400">{f.ac_type || ''}</div>
                             </td>
                             <td className="px-2.5 py-1.5 whitespace-nowrap">{f.ac_config || '-'}</td>
-                            <td className="px-2.5 py-1.5 whitespace-nowrap">{f.pax || '-'}</td>
+                            <td className="px-2.5 py-1.5 whitespace-nowrap">
+                              <div>{f.pax || '-'}</div>
+                              <div
+                                className={`text-[10px] font-bold ${hasSubPax ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}`}
+                                title={`Дети (РБ): ${chVal}, Младенцы (РМ): ${infVal}`}
+                              >
+                                {chVal}рб / {infVal}рм
+                              </div>
+                            </td>
                             <td className="px-2.5 py-1.5 whitespace-nowrap">{f.crew || '-'}</td>
                             <td className="px-2.5 py-1.5 whitespace-nowrap">
                               <div title="Block">{f.fuel_block || f.fuel || '-'}</div>

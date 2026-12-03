@@ -1608,6 +1608,8 @@ def save_shift_state(req: SaveShiftRequest, current_user: Optional[dict] = Depen
         ("ac_type", "ac_type"),
         ("ac_config", "ac_config"),
         ("pax", "pax"),
+        ("pax_ch", "pax_ch"),
+        ("pax_inf", "pax_inf"),
         ("crew", "crew"),
         ("fuel_block", "fuel_block"),
         ("fuel_trip", "fuel_trip"),
@@ -1657,6 +1659,10 @@ def save_shift_state(req: SaveShiftRequest, current_user: Optional[dict] = Depen
                 else:
                     s_new = str(new_v).strip() if new_v is not None else ""
                     s_old = str(old_v).strip() if old_v is not None else ""
+                    if req_key in ("pax_ch", "pax_inf"):
+                        # Нормализуем пустое значение к "0", чтобы исключить фантомные правки "" -> "0"
+                        s_new = s_new or "0"
+                        s_old = s_old or "0"
                     if s_new != s_old and (s_old or s_new):
                         audit_changes.append({
                             "flight_id": f_id,
@@ -1711,8 +1717,8 @@ def save_shift_state(req: SaveShiftRequest, current_user: Optional[dict] = Depen
             str(f.get("pax") or ""),
             str(f.get("pax_m") or ""),
             str(f.get("pax_f") or ""),
-            str(f.get("pax_ch") or ""),
-            str(f.get("pax_inf") or ""),
+            str(f.get("pax_ch")) if f.get("pax_ch") not in (None, "") else "0",
+            str(f.get("pax_inf")) if f.get("pax_inf") not in (None, "") else "0",
             f.get("crew") or "",
             str(f.get("fuel_block") or ""),
             str(f.get("fuel_trip") or ""),

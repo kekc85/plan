@@ -1023,6 +1023,8 @@ function getFlightFieldLabel($field) {
         'ac_type' => 'Тип ВС',
         'ac_config' => 'Компоновка',
         'pax' => 'Пассажиры (PAX)',
+        'pax_ch' => 'Дети (РБ)',
+        'pax_inf' => 'Младенцы (РМ)',
         'crew' => 'Экипаж',
         'fuel_block' => 'Топливо Block',
         'fuel_trip' => 'Топливо Trip',
@@ -1652,6 +1654,8 @@ if ($route === '/shift/save') {
             ['ac_type', 'ac_type'],
             ['ac_config', 'ac_config'],
             ['pax', 'pax'],
+            ['pax_ch', 'pax_ch'],
+            ['pax_inf', 'pax_inf'],
             ['crew', 'crew'],
             ['fuel_block', 'fuel_block'],
             ['fuel_trip', 'fuel_trip'],
@@ -1703,6 +1707,11 @@ if ($route === '/shift/save') {
                     } else {
                         $sNew = trim((string)($newV ?? ''));
                         $sOld = trim((string)($oldV ?? ''));
+                        if ($reqK === 'pax_ch' || $reqK === 'pax_inf') {
+                            // Нормализуем пустое значение к '0', чтобы исключить фантомные правки "" -> "0"
+                            $sNew = $sNew === '' ? '0' : $sNew;
+                            $sOld = $sOld === '' ? '0' : $sOld;
+                        }
                         if ($sNew !== $sOld && ($sOld !== '' || $sNew !== '')) {
                             $auditChanges[] = [
                                 'flight_id' => $fId,

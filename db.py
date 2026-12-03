@@ -1143,6 +1143,8 @@ FIELD_LABELS = {
     "ac_type": "Тип ВС",
     "ac_config": "Компоновка",
     "pax": "Пассажиры (PAX)",
+    "pax_ch": "Дети (РБ)",
+    "pax_inf": "Младенцы (РМ)",
     "crew": "Экипаж",
     "fuel_block": "Топливо Block",
     "fuel_trip": "Топливо Trip",
