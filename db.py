@@ -278,6 +278,7 @@ def init_db():
             snapshot_reason VARCHAR(64) NOT NULL DEFAULT 'handover',
             flights_count INT NOT NULL DEFAULT 0,
             flights_data MEDIUMTEXT NOT NULL,
+            audit_logs MEDIUMTEXT NULL,
             shift_metadata TEXT NULL,
             created_at VARCHAR(64) NOT NULL,
             INDEX idx_archives_created (created_at)
@@ -304,11 +305,19 @@ def init_db():
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         """)
 
-        # Значение по умолчанию для срока хранения логов (7 дней)
+        # Значение по умолчанию для срока хранения логов (7 дней) и архивов (0 = бессрочно)
         cursor.execute("""
         INSERT IGNORE INTO plan_settings (setting_key, setting_value, updated_at)
-        VALUES ('log_retention_days', '7', NOW());
+        VALUES ('log_retention_days', '7', NOW()),
+               ('archive_retention_days', '0', NOW());
         """)
+
+        # Автомиграция: добавление колонки audit_logs в plan_shift_archives если ее еще нет
+        try:
+            cursor.execute("ALTER TABLE plan_shift_archives ADD COLUMN audit_logs MEDIUMTEXT NULL AFTER flights_data;")
+            conn.commit()
+        except Exception:
+            pass
 
         # Автомиграция: добавление колонки ac_type если ее еще нет
         try:
@@ -540,6 +549,7 @@ def init_db():
             snapshot_reason TEXT NOT NULL DEFAULT 'handover',
             flights_count INTEGER NOT NULL DEFAULT 0,
             flights_data TEXT NOT NULL,
+            audit_logs TEXT,
             shift_metadata TEXT,
             created_at TEXT NOT NULL
         );
@@ -577,9 +587,17 @@ def init_db():
         now_str = datetime.now(MSK_TZ).strftime('%Y-%m-%d %H:%M:%S')
         cursor.execute("""
         INSERT OR IGNORE INTO plan_settings (setting_key, setting_value, updated_at)
-        VALUES ('log_retention_days', '7', ?);
-        """, (now_str,))
+        VALUES ('log_retention_days', '7', ?),
+               ('archive_retention_days', '0', ?);
+        """, (now_str, now_str))
         conn.commit()
+
+        # Автомиграция: добавление колонки audit_logs в plan_shift_archives (SQLite)
+        try:
+            cursor.execute("ALTER TABLE plan_shift_archives ADD COLUMN audit_logs TEXT;")
+            conn.commit()
+        except Exception:
+            pass
 
         # Автомиграция: добавление колонок если их еще нет
         for col in ["ac_type", "unread_changes", "crew_manual", "fuel_confirmed", "pax_m", "pax_f", "pax_ch", "pax_inf", "inbound_flight", "inbound_dep", "inbound_takeoff_time", "inbound_landing_calc", "inbound_landing_time", "outbound_takeoff_time", "plane_status"]:
@@ -781,6 +799,149 @@ def send_telegram_notification(text: str, category: str = "errors") -> bool:
         return False
 
 
+def get_archive_retention_days() -> int:
+    """Возвращает срок хранения архивов смен в днях (0 = бессрочно)"""
+    val = get_setting("archive_retention_days", "0")
+    try:
+        days = int(val)
+        if days <= 0:
+            return 0
+        return min(3650, days)
+    except Exception:
+        return 0
+
+
+def cleanup_old_archives(days: Optional[int] = None) -> dict:
+    """
+    Удаляет архивы смен и устаревшие записи аудита старше указанного числа дней.
+    Если days <= 0 (бессрочное хранение), ничего не удаляет.
+    """
+    if days is None:
+        days = get_archive_retention_days()
+    try:
+        days = int(days)
+    except Exception:
+        days = 0
+    if days <= 0:
+        return {"deleted_archives": 0, "deleted_audit_logs": 0}
+
+    cutoff_str = (datetime.now(MSK_TZ) - timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
+    conn, engine = DatabaseConnection.get_connection()
+    cursor = conn.cursor()
+    deleted_archives = 0
+    deleted_audit_logs = 0
+    ph = "%s" if engine == "mysql" else "?"
+    try:
+        cursor.execute(
+            f"DELETE FROM plan_shift_archives WHERE SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) < {ph};",
+            (cutoff_str,)
+        )
+        deleted_archives = max(0, cursor.rowcount or 0)
+
+        # Не удаляем историю правок для рейсов, которые всё ещё в активном плане
+        cursor.execute(
+            f"""
+            DELETE FROM plan_flight_audit_logs
+            WHERE SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) < {ph}
+              AND flight_id NOT IN (SELECT id FROM plan_flights);
+            """,
+            (cutoff_str,)
+        )
+        deleted_audit_logs = max(0, cursor.rowcount or 0)
+        conn.commit()
+    except Exception as e:
+        print(f"[Archive Cleanup Error] {e}")
+    finally:
+        conn.close()
+    return {"deleted_archives": deleted_archives, "deleted_audit_logs": deleted_audit_logs}
+
+
+def collect_audit_logs_for_flights(cursor, engine: str, flights: List[dict], until_created_at: Optional[str] = None) -> List[dict]:
+    """Собирает все записи истории правок для списка рейсов на момент снимка"""
+    if not flights:
+        return []
+
+    flight_ids = []
+    seen_ids = set()
+    flight_pairs = set()
+    flight_dates = []
+    seen_dates = set()
+
+    for f in flights:
+        if not isinstance(f, dict):
+            continue
+        f_id = str(f.get("id") or "").strip()
+        if f_id and f_id not in seen_ids:
+            seen_ids.add(f_id)
+            flight_ids.append(f_id)
+        raw_num = f.get("flight_number") or f.get("flight") or ""
+        clean_num = str(raw_num).replace("-", "").replace(" ", "").strip().upper()
+        f_date = str(f.get("flight_date") or "").strip()
+        if clean_num and f_date:
+            flight_pairs.add(f"{clean_num}_{f_date}")
+            if f_date not in seen_dates:
+                seen_dates.add(f_date)
+                flight_dates.append(f_date)
+
+    if not flight_ids and not flight_pairs:
+        return []
+
+    until_str = None
+    min_str = None
+    if until_created_at:
+        until_str = str(until_created_at).replace("T", " ").strip()[:19]
+        try:
+            dt_until = datetime.strptime(until_str, "%Y-%m-%d %H:%M:%S")
+            min_str = (dt_until - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            min_str = None
+
+    ph = "%s" if engine == "mysql" else "?"
+    cols = "id, flight_id, flight_number, flight_date, field_name, field_label, old_val, new_val, changed_by, user_id, created_at"
+    by_id = {}
+
+    if flight_ids:
+        for i in range(0, len(flight_ids), 100):
+            chunk = flight_ids[i:i + 100]
+            in_ph = ", ".join([ph] * len(chunk))
+            sql = f"SELECT {cols} FROM plan_flight_audit_logs WHERE flight_id IN ({in_ph})"
+            params = list(chunk)
+            if until_str:
+                sql += f" AND SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) <= {ph}"
+                params.append(until_str)
+            cursor.execute(sql, tuple(params))
+            for r in cursor.fetchall():
+                d = dict(r)
+                by_id[int(d["id"])] = d
+
+    if flight_dates and flight_pairs:
+        for i in range(0, len(flight_dates), 50):
+            chunk = flight_dates[i:i + 50]
+            in_ph = ", ".join([ph] * len(chunk))
+            sql = f"SELECT {cols} FROM plan_flight_audit_logs WHERE flight_date IN ({in_ph})"
+            params = list(chunk)
+            if min_str:
+                sql += f" AND SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) >= {ph}"
+                params.append(min_str)
+            if until_str:
+                sql += f" AND SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) <= {ph}"
+                params.append(until_str)
+            cursor.execute(sql, tuple(params))
+            for r in cursor.fetchall():
+                d = dict(r)
+                r_id = int(d["id"])
+                if r_id in by_id:
+                    continue
+                c_num = str(d.get("flight_number") or "").replace("-", "").replace(" ", "").strip().upper()
+                c_date = str(d.get("flight_date") or "").strip()
+                if f"{c_num}_{c_date}" in flight_pairs:
+                    by_id[r_id] = d
+
+    result = list(by_id.values())
+    result.sort(key=lambda x: int(x["id"]), reverse=True)
+    return result
+
+
 def create_shift_snapshot(
     shift_id: Optional[int],
     date_interval: str,
@@ -790,7 +951,7 @@ def create_shift_snapshot(
     shift_metadata: Optional[dict] = None
 ) -> int:
     """
-    Создает снимок (архивный снапшот) смены со всеми рейсами и их полями.
+    Создает снимок (архивный снапшот) смены со всеми рейсами, их полями и историей изменений.
     Возвращает ID созданного архива.
     """
     now_str = datetime.now(MSK_TZ).strftime('%Y-%m-%d %H:%M:%S')
@@ -801,23 +962,27 @@ def create_shift_snapshot(
     conn, engine = DatabaseConnection.get_connection()
     cursor = conn.cursor()
     new_id = 0
+    audit_count = 0
     try:
+        audit_logs = collect_audit_logs_for_flights(cursor, engine, flights, now_str)
+        audit_count = len(audit_logs)
+        audit_json = json.dumps(audit_logs, ensure_ascii=False)
         if engine == "mysql":
             cursor.execute("""
             INSERT INTO plan_shift_archives (
                 shift_id, date_interval, dispatcher_name, snapshot_reason,
-                flights_count, flights_data, shift_metadata, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
-            """, (shift_id, date_interval, dispatcher_name, reason, count, flights_json, meta_json, now_str))
+                flights_count, flights_data, audit_logs, shift_metadata, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
+            """, (shift_id, date_interval, dispatcher_name, reason, count, flights_json, audit_json, meta_json, now_str))
             new_id = cursor.lastrowid
             conn.commit()
         else:
             cursor.execute("""
             INSERT INTO plan_shift_archives (
                 shift_id, date_interval, dispatcher_name, snapshot_reason,
-                flights_count, flights_data, shift_metadata, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-            """, (shift_id, date_interval, dispatcher_name, reason, count, flights_json, meta_json, now_str))
+                flights_count, flights_data, audit_logs, shift_metadata, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, (shift_id, date_interval, dispatcher_name, reason, count, flights_json, audit_json, meta_json, now_str))
             new_id = cursor.lastrowid
             conn.commit()
     finally:
@@ -825,48 +990,92 @@ def create_shift_snapshot(
 
     log_system_event(
         "INFO", "shift",
-        f"Создан архивный снимок смены '{date_interval}' (причина: {reason}, рейсов: {count})",
+        f"Создан архивный снимок смены '{date_interval}' (причина: {reason}, рейсов: {count}, правок: {audit_count})",
         user_id=None, username=dispatcher_name
     )
+    if get_archive_retention_days() > 0:
+        cleanup_old_archives()
     return new_id
 
 
-def get_shift_archives(limit: int = 50, offset: int = 0) -> List[dict]:
-    """Возвращает список архивных снимков смен (метаданные без тяжелого flights_data)"""
+def get_shift_archives(
+    limit: int = 50,
+    offset: int = 0,
+    search: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None
+) -> dict:
+    """Возвращает список архивных снимков смен, общее число и объём данных"""
     conn, engine = DatabaseConnection.get_connection()
     cursor = conn.cursor()
+    ph = "%s" if engine == "mysql" else "?"
     try:
+        where_parts = []
+        params = []
+        if search and search.strip():
+            q_like = f"%{search.strip()}%"
+            cast_expr = "CAST(id AS CHAR)" if engine == "mysql" else "CAST(id AS TEXT)"
+            where_parts.append(f"(date_interval LIKE {ph} OR dispatcher_name LIKE {ph} OR {cast_expr} LIKE {ph})")
+            params.extend([q_like, q_like, q_like])
+        if date_from and date_from.strip():
+            where_parts.append(f"SUBSTR(REPLACE(created_at, 'T', ' '), 1, 10) >= {ph}")
+            params.append(date_from.strip())
+        if date_to and date_to.strip():
+            where_parts.append(f"SUBSTR(REPLACE(created_at, 'T', ' '), 1, 10) <= {ph}")
+            params.append(date_to.strip())
+
+        where_sql = f"WHERE {' AND '.join(where_parts)}" if where_parts else ""
+
+        cursor.execute(f"SELECT COUNT(*) AS cnt FROM plan_shift_archives {where_sql};", tuple(params))
+        cnt_row = cursor.fetchone()
+        total = int((dict(cnt_row)["cnt"] if isinstance(cnt_row, dict) or hasattr(cnt_row, "keys") else cnt_row[0]) or 0)
+
         if engine == "mysql":
-            cursor.execute("""
-            SELECT id, shift_id, date_interval, dispatcher_name, snapshot_reason, flights_count, shift_metadata, created_at
-            FROM plan_shift_archives
-            ORDER BY id DESC
-            LIMIT %s OFFSET %s;
-            """, (limit, offset))
+            size_expr = "OCTET_LENGTH(COALESCE(flights_data, '')) + OCTET_LENGTH(COALESCE(audit_logs, '')) + OCTET_LENGTH(COALESCE(shift_metadata, ''))"
         else:
-            cursor.execute("""
-            SELECT id, shift_id, date_interval, dispatcher_name, snapshot_reason, flights_count, shift_metadata, created_at
-            FROM plan_shift_archives
-            ORDER BY id DESC
-            LIMIT ? OFFSET ?;
-            """, (limit, offset))
+            size_expr = "LENGTH(CAST(COALESCE(flights_data, '') AS BLOB)) + LENGTH(CAST(COALESCE(audit_logs, '') AS BLOB)) + LENGTH(CAST(COALESCE(shift_metadata, '') AS BLOB))"
+
+        cursor.execute(f"SELECT COALESCE(SUM({size_expr}), 0) AS total_sz FROM plan_shift_archives;")
+        sz_row = cursor.fetchone()
+        total_size_bytes = int((dict(sz_row)["total_sz"] if isinstance(sz_row, dict) or hasattr(sz_row, "keys") else sz_row[0]) or 0)
+
+        cursor.execute("SELECT COUNT(*) AS cnt FROM plan_flight_audit_logs;")
+        aud_row = cursor.fetchone()
+        audit_table_rows = int((dict(aud_row)["cnt"] if isinstance(aud_row, dict) or hasattr(aud_row, "keys") else aud_row[0]) or 0)
+
+        cursor.execute(f"""
+        SELECT id, shift_id, date_interval, dispatcher_name, snapshot_reason, flights_count, shift_metadata, created_at,
+               ({size_expr}) AS size_bytes,
+               (audit_logs IS NOT NULL) AS has_audit_logs
+        FROM plan_shift_archives
+        {where_sql}
+        ORDER BY id DESC
+        LIMIT {ph} OFFSET {ph};
+        """, tuple(params + [int(limit), int(offset)]))
         rows = cursor.fetchall()
         archives = []
         for r in rows:
             d = dict(r)
+            d["size_bytes"] = int(d.get("size_bytes") or 0)
+            d["has_audit_logs"] = bool(d.get("has_audit_logs"))
             if d.get("shift_metadata"):
                 try:
                     d["shift_metadata"] = json.loads(d["shift_metadata"])
                 except Exception:
                     pass
             archives.append(d)
-        return archives
+        return {
+            "archives": archives,
+            "total": total,
+            "total_size_bytes": total_size_bytes,
+            "audit_table_rows": audit_table_rows
+        }
     finally:
         conn.close()
 
 
 def get_shift_archive_by_id(archive_id: int) -> Optional[dict]:
-    """Возвращает детальные данные снимка смены, включая полный массив flights_data"""
+    """Возвращает детальные данные снимка смены, включая полный массив flights_data и audit_logs"""
     conn, engine = DatabaseConnection.get_connection()
     cursor = conn.cursor()
     try:
@@ -882,7 +1091,21 @@ def get_shift_archive_by_id(archive_id: int) -> Optional[dict]:
             try:
                 d["flights_data"] = json.loads(d["flights_data"])
             except Exception:
-                pass
+                d["flights_data"] = []
+        else:
+            d["flights_data"] = []
+
+        if d.get("audit_logs") is not None:
+            try:
+                parsed_audit = json.loads(d["audit_logs"])
+                d["audit_logs"] = parsed_audit if isinstance(parsed_audit, list) else []
+            except Exception:
+                d["audit_logs"] = []
+        else:
+            d["audit_logs"] = collect_audit_logs_for_flights(
+                cursor, engine, d["flights_data"], d.get("created_at")
+            )
+
         if d.get("shift_metadata"):
             try:
                 d["shift_metadata"] = json.loads(d["shift_metadata"])
@@ -924,6 +1147,7 @@ FIELD_LABELS = {
     "fuel_block": "Топливо Block",
     "fuel_trip": "Топливо Trip",
     "fuel_taxi": "Топливо Taxi",
+    "fuel_confirmed": "Топливо подтверждено",
     "dow": "DOW (Сухой вес)",
     "doi": "DOI (Индекс)",
     "galley": "Кухня (Galley)",

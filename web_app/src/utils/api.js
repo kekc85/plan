@@ -324,10 +324,31 @@ export async function adminTestTelegram(testData = {}) {
 
 export async function adminGetArchives(params = {}) {
   const query = new URLSearchParams();
-  if (params.limit) query.append('limit', params.limit);
-  if (params.offset) query.append('offset', params.offset);
+  if (params.limit !== undefined && params.limit !== null) query.append('limit', params.limit);
+  if (params.offset !== undefined && params.offset !== null) query.append('offset', params.offset);
+  if (params.search) query.append('search', params.search);
+  if (params.dateFrom) query.append('date_from', params.dateFrom);
+  if (params.dateTo) query.append('date_to', params.dateTo);
   const qStr = query.toString();
   return request(`/admin/archives${qStr ? `?${qStr}` : ''}`);
+}
+
+export async function adminGetArchiveSettings() {
+  return request('/admin/archives/settings');
+}
+
+export async function adminUpdateArchiveSettings(retentionDays) {
+  return request('/admin/archives/settings', {
+    method: 'POST',
+    body: JSON.stringify({ retention_days: retentionDays })
+  });
+}
+
+export async function adminCleanupArchives(days = null) {
+  return request('/admin/archives/cleanup', {
+    method: 'POST',
+    body: JSON.stringify(days !== null ? { days } : {})
+  });
 }
 
 export async function adminGetArchiveDetail(archiveId) {

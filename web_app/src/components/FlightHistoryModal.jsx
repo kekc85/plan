@@ -22,7 +22,7 @@ import {
 import { fetchFlightHistory } from '../utils/api';
 
 const CATEGORY_MAP = {
-  weights_fuel: ['fuel_block', 'fuel_trip', 'fuel_taxi', 'dow', 'doi', 'galley', 'mtow', 'pax', 'crew', 'cargo', 'mail', 'baggage'],
+  weights_fuel: ['fuel_block', 'fuel_trip', 'fuel_taxi', 'fuel_confirmed', 'dow', 'doi', 'galley', 'mtow', 'pax', 'crew', 'cargo', 'mail', 'baggage'],
   statuses: ['status', 'lir_sent', 'szv_sent', 'ldm_sent', 'astra_times_sent'],
   schedule_plane: ['flight', 'flight_number', 'flight_date', 'time', 'departure_time', 'release_time', 'ac_num', 'ac_type', 'ac_config', 'route_city', 'route_airports'],
   notes: ['notes']
@@ -32,6 +32,7 @@ const FIELD_ICONS = {
   fuel_block: Fuel,
   fuel_trip: Fuel,
   fuel_taxi: Fuel,
+  fuel_confirmed: Fuel,
   pax: Users,
   crew: Users,
   dow: Scale,
@@ -57,13 +58,21 @@ const FIELD_ICONS = {
   notes: FileText
 };
 
-export default function FlightHistoryModal({ isOpen, onClose, flight }) {
+export default function FlightHistoryModal({
+  isOpen,
+  onClose,
+  flight,
+  staticHistory = null,
+  archiveContext = null,
+  zIndexClass = 'z-50'
+}) {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const isStaticMode = Array.isArray(staticHistory);
   const flightNumber = flight ? (flight.flight || flight.flight_no || flight.flight_number || '') : '';
   const flightDate = flight ? (flight.flight_date || '') : '';
   const flightId = flight ? (flight.id || '') : '';
@@ -71,6 +80,12 @@ export default function FlightHistoryModal({ isOpen, onClose, flight }) {
   const routeAirports = flight ? (flight.route_airports || '') : '';
 
   const loadHistory = async () => {
+    if (isStaticMode) {
+      setHistory(staticHistory);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     if (!flightNumber && !flightId) return;
     setLoading(true);
     setError(null);
@@ -96,9 +111,17 @@ export default function FlightHistoryModal({ isOpen, onClose, flight }) {
 
   useEffect(() => {
     if (isOpen) {
-      loadHistory();
+      setSelectedCategory('all');
+      setSearchQuery('');
+      if (isStaticMode) {
+        setHistory(staticHistory);
+        setError(null);
+        setLoading(false);
+      } else {
+        loadHistory();
+      }
     }
-  }, [isOpen, flightId, flightNumber, flightDate]);
+  }, [isOpen, flightId, flightNumber, flightDate, isStaticMode, staticHistory]);
 
   // Фильтрация записей
   const filteredHistory = useMemo(() => {
@@ -156,7 +179,7 @@ export default function FlightHistoryModal({ isOpen, onClose, flight }) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 animate-fadeIn">
+    <div className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 animate-fadeIn`}>
       <div
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden animate-scaleUp"
         onClick={(e) => e.stopPropagation()}
@@ -168,7 +191,7 @@ export default function FlightHistoryModal({ isOpen, onClose, flight }) {
               <History className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
                   История изменений рейса
                 </h3>
@@ -180,25 +203,32 @@ export default function FlightHistoryModal({ isOpen, onClose, flight }) {
                     📅 {flightDate}
                   </span>
                 )}
+                {archiveContext && (
+                  <span className="px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold text-[11px]">
+                    Архив #{archiveContext.id}{archiveContext.dateInterval ? ` • ${archiveContext.dateInterval}` : ''}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {routeCity ? (routeCity + ' ') : ''}
                 {routeAirports ? ('(' + routeAirports + ') ') : ''}
-                • Полный хронологический протокол правок диспетчеров
+                • {archiveContext ? 'Зафиксированные правки на момент сдачи смены' : 'Полный хронологический протокол правок диспетчеров'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={loadHistory}
-              disabled={loading}
-              className="p-2 rounded-xl text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
-              title="Обновить историю"
-            >
-              <RefreshCw className={'w-4 h-4 ' + (loading ? 'animate-spin text-sky-500' : '')} />
-            </button>
+            {!isStaticMode && (
+              <button
+                type="button"
+                onClick={loadHistory}
+                disabled={loading}
+                className="p-2 rounded-xl text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                title="Обновить историю"
+              >
+                <RefreshCw className={'w-4 h-4 ' + (loading ? 'animate-spin text-sky-500' : '')} />
+              </button>
+            )}
             {history.length > 0 && (
               <button
                 type="button"

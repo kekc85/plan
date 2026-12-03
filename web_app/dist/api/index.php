@@ -123,7 +123,7 @@ function getFleetMtow($tail, $operator = '') {
 }
 
 function runDatabaseMigrationsOnce($pdo) {
-    $markerFile = __DIR__ . '/.db_schema_v2_ready';
+    $markerFile = __DIR__ . '/.db_schema_v3_ready';
     if (file_exists($markerFile)) {
         return;
     }
@@ -149,7 +149,8 @@ function runDatabaseMigrationsOnce($pdo) {
         "ALTER TABLE plan_shifts ADD COLUMN deleted_flights TEXT NULL",
         "ALTER TABLE plan_handover_logs ADD COLUMN is_read TINYINT(1) DEFAULT 0",
         "ALTER TABLE plan_handover_logs ADD COLUMN read_at VARCHAR(64) NULL",
-        "ALTER TABLE plan_handover_logs ADD COLUMN read_by VARCHAR(128) NULL"
+        "ALTER TABLE plan_handover_logs ADD COLUMN read_by VARCHAR(128) NULL",
+        "ALTER TABLE plan_shift_archives ADD COLUMN audit_logs MEDIUMTEXT NULL AFTER flights_data"
     ];
     foreach ($migrations as $mSql) {
         try {
@@ -161,6 +162,7 @@ function runDatabaseMigrationsOnce($pdo) {
     try {
         $pdo->exec("UPDATE plan_users SET full_name = 'Иван Иванов' WHERE username = 'dispatcher' AND full_name = 'Диспетчер по центровке'");
         $pdo->exec("DELETE FROM plan_flights WHERE flight_number LIKE '~%' OR flight_number LIKE '%РЕЗ%' OR flight_number LIKE '%REZ%' OR flight_number LIKE 'РЕ%'");
+        $pdo->exec("INSERT IGNORE INTO plan_settings (setting_key, setting_value, updated_at) VALUES ('archive_retention_days', '0', NOW())");
     } catch (Exception $ign) {}
 
     @file_put_contents($markerFile, date('Y-m-d H:i:s'));
@@ -661,12 +663,149 @@ function initArchivesTable($db) {
             snapshot_reason VARCHAR(64) NOT NULL DEFAULT 'handover',
             flights_count INT NOT NULL DEFAULT 0,
             flights_data MEDIUMTEXT NOT NULL,
+            audit_logs MEDIUMTEXT NULL,
             shift_metadata TEXT NULL,
             created_at VARCHAR(64) NOT NULL,
             INDEX idx_archives_created (created_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $db->exec("INSERT IGNORE INTO plan_settings (setting_key, setting_value, updated_at) VALUES ('archive_retention_days', '0', NOW())");
         $initialized = true;
     } catch (Exception $e) {}
+}
+
+function getArchiveRetentionDays() {
+    $raw = getSystemSetting('archive_retention_days', '0');
+    $days = (int)$raw;
+    if ($days <= 0) return 0; // 0 = бессрочное хранение
+    return min(3650, $days);
+}
+
+function cleanupOldArchives($days = null) {
+    try {
+        $db = getDb();
+        initArchivesTable($db);
+        initAuditLogsTable($db);
+        if ($days === null) {
+            $days = getArchiveRetentionDays();
+        }
+        $days = (int)$days;
+        if ($days <= 0) {
+            return ['deleted_archives' => 0, 'deleted_audit_logs' => 0];
+        }
+        $cutoff = date('Y-m-d H:i:s', strtotime("-$days days"));
+
+        $stmtArch = $db->prepare("DELETE FROM plan_shift_archives WHERE SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) < ?");
+        $stmtArch->execute([$cutoff]);
+        $deletedArchives = $stmtArch->rowCount();
+
+        // Не удаляем историю правок для рейсов, которые всё ещё находятся в активном плане
+        $stmtAudit = $db->prepare("
+            DELETE FROM plan_flight_audit_logs
+            WHERE SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) < ?
+              AND flight_id NOT IN (SELECT id FROM plan_flights)
+        ");
+        $stmtAudit->execute([$cutoff]);
+        $deletedAuditLogs = $stmtAudit->rowCount();
+
+        return ['deleted_archives' => $deletedArchives, 'deleted_audit_logs' => $deletedAuditLogs];
+    } catch (Exception $e) {
+        return ['deleted_archives' => 0, 'deleted_audit_logs' => 0];
+    }
+}
+
+function collectAuditLogsForFlights($db, $flights, $untilCreatedAt = null) {
+    if (empty($flights) || !is_array($flights)) return [];
+    initAuditLogsTable($db);
+
+    $flightIds = [];
+    $flightPairs = [];
+    $flightDates = [];
+    foreach ($flights as $f) {
+        if (!is_array($f)) continue;
+        $fId = trim((string)($f['id'] ?? ''));
+        if ($fId !== '') {
+            $flightIds[$fId] = true;
+        }
+        $rawNum = $f['flight_number'] ?? ($f['flight'] ?? '');
+        $cleanNum = strtoupper(str_replace(['-', ' '], '', trim((string)$rawNum)));
+        $fDate = trim((string)($f['flight_date'] ?? ''));
+        if ($cleanNum !== '' && $fDate !== '') {
+            $flightPairs["{$cleanNum}_{$fDate}"] = true;
+            $flightDates[$fDate] = true;
+        }
+    }
+
+    if (empty($flightIds) && empty($flightPairs)) {
+        return [];
+    }
+
+    $untilStr = null;
+    $minStr = null;
+    if (!empty($untilCreatedAt)) {
+        $untilStr = substr(str_replace('T', ' ', trim((string)$untilCreatedAt)), 0, 19);
+        $ts = strtotime($untilStr);
+        if ($ts !== false) {
+            // Ограничиваем фолбэк-поиск по ДД.ММ окном в 7 дней до снимка, чтобы исключить прошлогодние совпадения
+            $minStr = date('Y-m-d H:i:s', $ts - 7 * 86400);
+        }
+    }
+
+    $byId = [];
+    $cols = "id, flight_id, flight_number, flight_date, field_name, field_label, old_val, new_val, changed_by, user_id, created_at";
+
+    // 1. Поиск по точному flight_id
+    if (!empty($flightIds)) {
+        $idsList = array_keys($flightIds);
+        foreach (array_chunk($idsList, 100) as $chunk) {
+            $ph = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT $cols FROM plan_flight_audit_logs WHERE flight_id IN ($ph)";
+            $params = $chunk;
+            if ($untilStr !== null) {
+                $sql .= " AND SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) <= ?";
+                $params[] = $untilStr;
+            }
+            $stmt = $db->prepare($sql);
+            $stmt->execute($params);
+            foreach ($stmt->fetchAll() as $row) {
+                $byId[(int)$row['id']] = $row;
+            }
+        }
+    }
+
+    // 2. Фолбэк-поиск по номеру и дате рейса в 7-дневном окне
+    if (!empty($flightDates) && !empty($flightPairs)) {
+        $datesList = array_keys($flightDates);
+        foreach (array_chunk($datesList, 50) as $chunk) {
+            $ph = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT $cols FROM plan_flight_audit_logs WHERE flight_date IN ($ph)";
+            $params = $chunk;
+            if ($minStr !== null) {
+                $sql .= " AND SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) >= ?";
+                $params[] = $minStr;
+            }
+            if ($untilStr !== null) {
+                $sql .= " AND SUBSTR(REPLACE(created_at, 'T', ' '), 1, 19) <= ?";
+                $params[] = $untilStr;
+            }
+            $stmt = $db->prepare($sql);
+            $stmt->execute($params);
+            foreach ($stmt->fetchAll() as $row) {
+                $rId = (int)$row['id'];
+                if (isset($byId[$rId])) continue;
+                $cNum = strtoupper(str_replace(['-', ' '], '', trim((string)($row['flight_number'] ?? ''))));
+                $cDate = trim((string)($row['flight_date'] ?? ''));
+                if (isset($flightPairs["{$cNum}_{$cDate}"])) {
+                    $byId[$rId] = $row;
+                }
+            }
+        }
+    }
+
+    $result = array_values($byId);
+    usort($result, function ($a, $b) {
+        return (int)$b['id'] <=> (int)$a['id'];
+    });
+    return $result;
 }
 
 function sendTelegramNotification($text, $category = 'errors') {
@@ -704,43 +843,104 @@ function createShiftSnapshot($shiftId, $dateInterval, $dispatcherName, $reason, 
     try {
         $db = getDb();
         initArchivesTable($db);
+        initAuditLogsTable($db);
         $now = date('Y-m-d H:i:s');
         $flightsJson = json_encode($flights, JSON_UNESCAPED_UNICODE);
+        $auditLogs = collectAuditLogsForFlights($db, $flights, $now);
+        $auditLogsJson = json_encode($auditLogs, JSON_UNESCAPED_UNICODE) ?: '[]';
         $metaJson = $metadata ? json_encode($metadata, JSON_UNESCAPED_UNICODE) : null;
         $count = count($flights);
 
-        $stmt = $db->prepare("INSERT INTO plan_shift_archives (shift_id, date_interval, dispatcher_name, snapshot_reason, flights_count, flights_data, shift_metadata, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$shiftId, $dateInterval, $dispatcherName, $reason, $count, $flightsJson, $metaJson, $now]);
+        $stmt = $db->prepare("INSERT INTO plan_shift_archives (shift_id, date_interval, dispatcher_name, snapshot_reason, flights_count, flights_data, audit_logs, shift_metadata, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$shiftId, $dateInterval, $dispatcherName, $reason, $count, $flightsJson, $auditLogsJson, $metaJson, $now]);
         $newId = (int)$db->lastInsertId();
 
-        logSystemEvent('INFO', 'shift', "Создан архивный снимок смены '$dateInterval' (причина: $reason, рейсов: $count)", null, null, $dispatcherName);
+        logSystemEvent('INFO', 'shift', "Создан архивный снимок смены '$dateInterval' (причина: $reason, рейсов: $count, правок: " . count($auditLogs) . ")", null, null, $dispatcherName);
+
+        if (getArchiveRetentionDays() > 0) {
+            cleanupOldArchives();
+        }
         return $newId;
     } catch (Exception $e) {
         return 0;
     }
 }
 
-function getShiftArchives($limit = 50, $offset = 0) {
+function getShiftArchives($limit = 50, $offset = 0, $search = null, $dateFrom = null, $dateTo = null) {
     try {
         $db = getDb();
         initArchivesTable($db);
+        initAuditLogsTable($db);
         $limit = max(1, min(200, (int)$limit));
         $offset = max(0, (int)$offset);
-        $stmt = $db->prepare("SELECT id, shift_id, date_interval, dispatcher_name, snapshot_reason, flights_count, shift_metadata, created_at
-            FROM plan_shift_archives ORDER BY id DESC LIMIT ? OFFSET ?");
-        $stmt->bindValue(1, $limit, PDO::PARAM_INT);
-        $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+
+        $where = [];
+        $params = [];
+        if ($search !== null && trim($search) !== '') {
+            $q = '%' . trim($search) . '%';
+            $where[] = "(date_interval LIKE ? OR dispatcher_name LIKE ? OR CAST(id AS CHAR) LIKE ?)";
+            $params[] = $q;
+            $params[] = $q;
+            $params[] = $q;
+        }
+        if ($dateFrom !== null && trim($dateFrom) !== '') {
+            $where[] = "SUBSTR(REPLACE(created_at, 'T', ' '), 1, 10) >= ?";
+            $params[] = trim($dateFrom);
+        }
+        if ($dateTo !== null && trim($dateTo) !== '') {
+            $where[] = "SUBSTR(REPLACE(created_at, 'T', ' '), 1, 10) <= ?";
+            $params[] = trim($dateTo);
+        }
+
+        $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+        $countStmt = $db->prepare("SELECT COUNT(*) FROM plan_shift_archives $whereSql");
+        $countStmt->execute($params);
+        $total = (int)$countStmt->fetchColumn();
+
+        $sizeStmt = $db->query("SELECT COALESCE(SUM(OCTET_LENGTH(COALESCE(flights_data, '')) + OCTET_LENGTH(COALESCE(audit_logs, '')) + OCTET_LENGTH(COALESCE(shift_metadata, ''))), 0) FROM plan_shift_archives");
+        $totalSizeBytes = (int)$sizeStmt->fetchColumn();
+
+        $auditCountStmt = $db->query("SELECT COUNT(*) FROM plan_flight_audit_logs");
+        $auditTableRows = (int)$auditCountStmt->fetchColumn();
+
+        $sql = "SELECT id, shift_id, date_interval, dispatcher_name, snapshot_reason, flights_count, shift_metadata, created_at,
+                       (OCTET_LENGTH(COALESCE(flights_data, '')) + OCTET_LENGTH(COALESCE(audit_logs, '')) + OCTET_LENGTH(COALESCE(shift_metadata, ''))) AS size_bytes,
+                       (audit_logs IS NOT NULL) AS has_audit_logs
+                FROM plan_shift_archives
+                $whereSql
+                ORDER BY id DESC
+                LIMIT ? OFFSET ?";
+        $stmt = $db->prepare($sql);
+        $pIdx = 1;
+        foreach ($params as $p) {
+            $stmt->bindValue($pIdx++, $p);
+        }
+        $stmt->bindValue($pIdx++, $limit, PDO::PARAM_INT);
+        $stmt->bindValue($pIdx++, $offset, PDO::PARAM_INT);
         $stmt->execute();
         $rows = $stmt->fetchAll();
         foreach ($rows as &$r) {
+            $r['size_bytes'] = (int)($r['size_bytes'] ?? 0);
+            $r['has_audit_logs'] = !empty($r['has_audit_logs']);
             if (!empty($r['shift_metadata'])) {
                 $r['shift_metadata'] = json_decode($r['shift_metadata'], true) ?: $r['shift_metadata'];
             }
         }
-        return $rows;
+        return [
+            'archives' => $rows,
+            'total' => $total,
+            'total_size_bytes' => $totalSizeBytes,
+            'audit_table_rows' => $auditTableRows
+        ];
     } catch (Exception $e) {
-        return [];
+        return [
+            'archives' => [],
+            'total' => 0,
+            'total_size_bytes' => 0,
+            'audit_table_rows' => 0
+        ];
     }
 }
 
@@ -754,6 +954,15 @@ function getShiftArchiveById($id) {
         if (!$row) return null;
         if (!empty($row['flights_data'])) {
             $row['flights_data'] = json_decode($row['flights_data'], true) ?: [];
+        } else {
+            $row['flights_data'] = [];
+        }
+        if (array_key_exists('audit_logs', $row) && $row['audit_logs'] !== null) {
+            $decodedAudit = json_decode($row['audit_logs'], true);
+            $row['audit_logs'] = is_array($decodedAudit) ? $decodedAudit : [];
+        } else {
+            // Для старых снимков, сделанных до обновления, подтягиваем историю из таблицы аудита на момент снимка
+            $row['audit_logs'] = collectAuditLogsForFlights($db, $row['flights_data'], $row['created_at'] ?? null);
         }
         if (!empty($row['shift_metadata'])) {
             $row['shift_metadata'] = json_decode($row['shift_metadata'], true) ?: $row['shift_metadata'];
@@ -818,6 +1027,7 @@ function getFlightFieldLabel($field) {
         'fuel_block' => 'Топливо Block',
         'fuel_trip' => 'Топливо Trip',
         'fuel_taxi' => 'Топливо Taxi',
+        'fuel_confirmed' => 'Топливо подтверждено',
         'dow' => 'DOW (Сухой вес)',
         'doi' => 'DOI (Индекс)',
         'galley' => 'Кухня (Galley)',
@@ -4479,6 +4689,101 @@ if (strpos($route, '/admin/archives') === 0) {
 
     $method = $_SERVER['REQUEST_METHOD'];
 
+    // Настройки срока хранения архивов смен
+    if ($route === '/admin/archives/settings') {
+        if ($method === 'GET') {
+            echo json_encode(['retention_days' => getArchiveRetentionDays()]);
+            exit;
+        }
+        if ($method === 'POST') {
+            if ($authUser['role'] !== 'admin') {
+                http_response_code(403);
+                echo json_encode(['detail' => 'Изменение срока хранения архивов разрешено только Администратору']);
+                exit;
+            }
+            $input = getJsonInput();
+            $rawDays = isset($input['retention_days']) ? (int)$input['retention_days'] : 0;
+            $days = $rawDays <= 0 ? 0 : min(3650, $rawDays);
+            setSystemSetting('archive_retention_days', (string)$days);
+            $cleanup = ['deleted_archives' => 0, 'deleted_audit_logs' => 0];
+            if ($days > 0) {
+                $cleanup = cleanupOldArchives($days);
+            }
+            $label = $days === 0 ? 'бессрочно' : "$days дн.";
+            logSystemEvent(
+                'INFO',
+                'shift',
+                "Администратор '{$authUser['username']}' установил срок хранения архивов: $label (удалено снимков: {$cleanup['deleted_archives']}, правок: {$cleanup['deleted_audit_logs']})",
+                null,
+                $authUser['id'],
+                $authUser['username'],
+                getClientIp()
+            );
+            echo json_encode([
+                'success' => true,
+                'retention_days' => $days,
+                'deleted_archives' => $cleanup['deleted_archives'],
+                'deleted_audit_logs' => $cleanup['deleted_audit_logs'],
+                'message' => $days === 0
+                    ? 'Срок хранения архивов установлен: бессрочно'
+                    : "Срок хранения архивов: $days дн. Удалено старых снимков: {$cleanup['deleted_archives']}, правок: {$cleanup['deleted_audit_logs']}"
+            ]);
+            exit;
+        }
+    }
+
+    // Ручная очистка устаревших архивов
+    if ($route === '/admin/archives/cleanup' && $method === 'POST') {
+        if ($authUser['role'] !== 'admin') {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Очистка архивов разрешена только Администратору']);
+            exit;
+        }
+        $input = getJsonInput();
+        $days = isset($input['days']) ? (int)$input['days'] : getArchiveRetentionDays();
+        if ($days <= 0) {
+            echo json_encode([
+                'success' => true,
+                'deleted_archives' => 0,
+                'deleted_audit_logs' => 0,
+                'message' => 'Включено бессрочное хранение — очистка не требуется'
+            ]);
+            exit;
+        }
+        $cleanup = cleanupOldArchives($days);
+        logSystemEvent(
+            'INFO',
+            'shift',
+            "Администратор '{$authUser['username']}' очистил архивы старше $days дн. (удалено снимков: {$cleanup['deleted_archives']}, правок: {$cleanup['deleted_audit_logs']})",
+            null,
+            $authUser['id'],
+            $authUser['username'],
+            getClientIp()
+        );
+        echo json_encode([
+            'success' => true,
+            'deleted_archives' => $cleanup['deleted_archives'],
+            'deleted_audit_logs' => $cleanup['deleted_audit_logs'],
+            'message' => "Удалено снимков старше $days дн.: {$cleanup['deleted_archives']}, правок: {$cleanup['deleted_audit_logs']}"
+        ]);
+        exit;
+    }
+
+    // Ручное создание снимка
+    if ($route === '/admin/archives/create' && $method === 'POST') {
+        $input = getJsonInput();
+        $shiftId = isset($input['shift_id']) ? (int)$input['shift_id'] : null;
+        $dateInterval = trim($input['date_interval'] ?? date('d.m.Y'));
+        $dispatcher = trim($input['dispatcher_name'] ?? $authUser['full_name'] ?? $authUser['username']);
+        $reason = trim($input['reason'] ?? 'manual');
+        $flights = $input['flights'] ?? [];
+        $meta = $input['shift_metadata'] ?? null;
+
+        $newId = createShiftSnapshot($shiftId, $dateInterval, $dispatcher, $reason, $flights, $meta);
+        echo json_encode(['success' => true, 'archive_id' => $newId, 'message' => 'Снимок смены успешно создан и сохранен в архив']);
+        exit;
+    }
+
     $targetArchiveId = null;
     if (preg_match('#/admin/archives/(\d+)#', $route, $matches)) {
         $targetArchiveId = (int)$matches[1];
@@ -4511,27 +4816,16 @@ if (strpos($route, '/admin/archives') === 0) {
         exit;
     }
 
-    // Ручное создание снимка
-    if ($route === '/admin/archives/create' && $method === 'POST') {
-        $input = getJsonInput();
-        $shiftId = isset($input['shift_id']) ? (int)$input['shift_id'] : null;
-        $dateInterval = trim($input['date_interval'] ?? date('d.m.Y'));
-        $dispatcher = trim($input['dispatcher_name'] ?? $authUser['full_name'] ?? $authUser['username']);
-        $reason = trim($input['reason'] ?? 'manual');
-        $flights = $input['flights'] ?? [];
-        $meta = $input['shift_metadata'] ?? null;
-
-        $newId = createShiftSnapshot($shiftId, $dateInterval, $dispatcher, $reason, $flights, $meta);
-        echo json_encode(['success' => true, 'archive_id' => $newId, 'message' => 'Снимок смены успешно создан и сохранен в архив']);
-        exit;
-    }
-
     // Список снимков
     if ($method === 'GET') {
         $limit = max(1, min(200, (int)($_GET['limit'] ?? 50)));
         $offset = max(0, (int)($_GET['offset'] ?? 0));
-        $archives = getShiftArchives($limit, $offset);
-        echo json_encode(['archives' => $archives]);
+        $search = $_GET['search'] ?? null;
+        $dateFrom = $_GET['date_from'] ?? null;
+        $dateTo = $_GET['date_to'] ?? null;
+        $res = getShiftArchives($limit, $offset, $search, $dateFrom, $dateTo);
+        $res['retention_days'] = getArchiveRetentionDays();
+        echo json_encode($res);
         exit;
     }
 }

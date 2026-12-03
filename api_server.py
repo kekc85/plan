@@ -39,6 +39,8 @@ from db import (
     get_setting,
     set_setting,
     get_log_retention_days,
+    get_archive_retention_days,
+    cleanup_old_archives,
     send_telegram_notification,
     create_shift_snapshot,
     get_shift_archives,
@@ -270,6 +272,14 @@ class CreateArchiveSnapshotRequest(BaseModel):
     reason: Optional[str] = "manual"
     flights: List[dict] = []
     shift_metadata: Optional[dict] = None
+
+
+class ArchiveSettingsRequest(BaseModel):
+    retention_days: int
+
+
+class CleanupArchivesRequest(BaseModel):
+    days: Optional[int] = None
 
 
 class UpdateFleetWbRequest(BaseModel):
@@ -1130,20 +1140,87 @@ def update_fleet_wb_api(req: dict = Body(...), admin: dict = Depends(require_adm
                 json.dump(data, f, ensure_ascii=False, indent=2)
     return {"success": True, "message": f"ВС {k} обновлен"}
 
+@app.get("/api/admin/archives/settings")
+def get_archive_settings(user: dict = Depends(require_admin_or_moderator)):
+    """Получение настроек срока хранения архивов смен (0 = бессрочно)"""
+    return {"retention_days": get_archive_retention_days()}
+
+
+@app.post("/api/admin/archives/settings")
+def update_archive_settings(req: ArchiveSettingsRequest, admin: dict = Depends(require_admin)):
+    """Обновление срока хранения архивов смен (только Администратор)"""
+    days = 0 if req.retention_days <= 0 else min(3650, req.retention_days)
+    set_setting("archive_retention_days", str(days))
+    cleanup = cleanup_old_archives(days) if days > 0 else {"deleted_archives": 0, "deleted_audit_logs": 0}
+    label = "бессрочно" if days == 0 else f"{days} дн."
+    log_system_event(
+        "INFO", "shift",
+        f"Администратор '{admin['username']}' установил срок хранения архивов: {label} (удалено снимков: {cleanup['deleted_archives']}, правок: {cleanup['deleted_audit_logs']})",
+        user_id=admin["id"], username=admin["username"]
+    )
+    msg = (
+        "Срок хранения архивов установлен: бессрочно"
+        if days == 0
+        else f"Срок хранения архивов: {days} дн. Удалено старых снимков: {cleanup['deleted_archives']}, правок: {cleanup['deleted_audit_logs']}"
+    )
+    return {
+        "success": True,
+        "retention_days": days,
+        "deleted_archives": cleanup["deleted_archives"],
+        "deleted_audit_logs": cleanup["deleted_audit_logs"],
+        "message": msg
+    }
+
+
+@app.post("/api/admin/archives/cleanup")
+def cleanup_archives_endpoint(req: CleanupArchivesRequest, admin: dict = Depends(require_admin)):
+    """Ручная очистка устаревших архивов смен (только Администратор)"""
+    days = req.days if req.days is not None else get_archive_retention_days()
+    if days <= 0:
+        return {
+            "success": True,
+            "deleted_archives": 0,
+            "deleted_audit_logs": 0,
+            "message": "Включено бессрочное хранение — очистка не требуется"
+        }
+    cleanup = cleanup_old_archives(days)
+    log_system_event(
+        "INFO", "shift",
+        f"Администратор '{admin['username']}' очистил архивы старше {days} дн. (удалено снимков: {cleanup['deleted_archives']}, правок: {cleanup['deleted_audit_logs']})",
+        user_id=admin["id"], username=admin["username"]
+    )
+    return {
+        "success": True,
+        "deleted_archives": cleanup["deleted_archives"],
+        "deleted_audit_logs": cleanup["deleted_audit_logs"],
+        "message": f"Удалено снимков старше {days} дн.: {cleanup['deleted_archives']}, правок: {cleanup['deleted_audit_logs']}"
+    }
+
+
 @app.get("/api/admin/archives")
 def list_shift_archives(
     limit: int = 50,
     offset: int = 0,
+    search: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     user: dict = Depends(require_admin_or_moderator)
 ):
-    """Получение списка архивных снимков смен (метаданные)"""
-    archives = get_shift_archives(limit=limit, offset=offset)
-    return {"archives": archives}
+    """Получение списка архивных снимков смен (метаданные, объём, фильтрация)"""
+    res = get_shift_archives(
+        limit=max(1, min(200, limit)),
+        offset=max(0, offset),
+        search=search,
+        date_from=date_from,
+        date_to=date_to
+    )
+    res["retention_days"] = get_archive_retention_days()
+    return res
 
 
 @app.get("/api/admin/archives/{archive_id}")
 def get_archive_detail(archive_id: int, user: dict = Depends(require_admin_or_moderator)):
-    """Получение подробных данных снимка смены, включая состав рейсов"""
+    """Получение подробных данных снимка смены, включая состав рейсов и историю правок"""
     archive = get_shift_archive_by_id(archive_id)
     if not archive:
         raise HTTPException(status_code=404, detail="Архивный снимок смены не найден")

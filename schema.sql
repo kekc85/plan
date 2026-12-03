@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS `plan_shift_archives` (
     `snapshot_reason` VARCHAR(64) NOT NULL DEFAULT 'handover',
     `flights_count` INT NOT NULL DEFAULT 0,
     `flights_data` MEDIUMTEXT NOT NULL,
+    `audit_logs` MEDIUMTEXT NULL,
     `shift_metadata` TEXT NULL,
     `created_at` VARCHAR(64) NOT NULL,
     INDEX `idx_archives_created` (`created_at`)
@@ -178,7 +179,9 @@ CREATE TABLE IF NOT EXISTS `plan_settings` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO `plan_settings` (`setting_key`, `setting_value`, `updated_at`)
-VALUES ('log_retention_days', '7', NOW())
+VALUES
+('log_retention_days', '7', NOW()),
+('archive_retention_days', '0', NOW())
 ON DUPLICATE KEY UPDATE `setting_key` = `setting_key`;
 
 -- ----------------------------------------------------------

@@ -1,13 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   X, Users, UserPlus, Shield, Trash2, CheckCircle2, AlertCircle, 
   RefreshCw, Edit3, Eye, EyeOff, Save, Activity, Terminal, 
   Search, Download, Clock, Filter, ChevronRight, Copy, Check,
   AlertTriangle, Info, Server, Laptop, Database, Lock, Send,
   Bell, Archive, FileSpreadsheet, Calendar, CheckSquare, MessageSquare,
-  ExternalLink, Plane, Layers, HelpCircle, Key, KeyRound
+  ExternalLink, Plane, Layers, HelpCircle, Key, KeyRound, History
 } from 'lucide-react';
 import FleetWbManager from './FleetWbManager';
+import FlightHistoryModal from './FlightHistoryModal';
 import { 
   adminListUsers, 
   adminCreateUser, 
@@ -24,6 +25,9 @@ import {
   adminGetArchiveDetail,
   adminCreateArchive,
   adminDeleteArchive,
+  adminGetArchiveSettings,
+  adminUpdateArchiveSettings,
+  adminCleanupArchives,
   adminGetAviabitSettings,
   adminUpdateAviabitSettings,
   adminTestAviabit,
@@ -114,11 +118,19 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
 
   // Состояние: Посменные архивы
   const [archives, setArchives] = useState([]);
+  const [archivesTotal, setArchivesTotal] = useState(0);
+  const [archivesTotalSizeBytes, setArchivesTotalSizeBytes] = useState(0);
   const [archivesLoading, setArchivesLoading] = useState(false);
+  const [archivesLoadingMore, setArchivesLoadingMore] = useState(false);
   const [archiveSearch, setArchiveSearch] = useState('');
+  const [archiveDateFrom, setArchiveDateFrom] = useState('');
+  const [archiveDateTo, setArchiveDateTo] = useState('');
+  const [archiveRetentionDays, setArchiveRetentionDays] = useState(0);
+  const [isChangingArchiveRetention, setIsChangingArchiveRetention] = useState(false);
   const [selectedArchiveDetail, setSelectedArchiveDetail] = useState(null);
   const [archiveDetailLoading, setArchiveDetailLoading] = useState(false);
   const [archiveFlightSearch, setArchiveFlightSearch] = useState('');
+  const [selectedArchiveFlightHistory, setSelectedArchiveFlightHistory] = useState(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -498,16 +510,87 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
 
   // --- МЕТОДЫ ПОСМЕННЫХ АРХИВОВ ---
 
-  const loadArchives = async () => {
-    setArchivesLoading(true);
+  const formatBytes = (bytes) => {
+    const val = Number(bytes) || 0;
+    if (val < 1024) return `${val} Б`;
+    if (val < 1024 * 1024) return `${(val / 1024).toFixed(1)} КБ`;
+    return `${(val / (1024 * 1024)).toFixed(2)} МБ`;
+  };
+
+  const loadArchives = async ({
+    append = false,
+    search = archiveSearch,
+    dateFrom = archiveDateFrom,
+    dateTo = archiveDateTo
+  } = {}) => {
+    const nextOffset = append ? archives.length : 0;
+    if (append) {
+      setArchivesLoadingMore(true);
+    } else {
+      setArchivesLoading(true);
+    }
     setErrorMsg('');
     try {
-      const res = await adminGetArchives({ limit: 100 });
-      if (res && res.archives) {
-        setArchives(res.archives);
+      const res = await adminGetArchives({
+        limit: 50,
+        offset: nextOffset,
+        search: search.trim() || undefined,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined
+      });
+      if (res && Array.isArray(res.archives)) {
+        setArchives(prev => (append ? [...prev, ...res.archives] : res.archives));
+        setArchivesTotal(typeof res.total === 'number' ? res.total : res.archives.length);
+        setArchivesTotalSizeBytes(typeof res.total_size_bytes === 'number' ? res.total_size_bytes : 0);
+        if (typeof res.retention_days === 'number') {
+          setArchiveRetentionDays(res.retention_days);
+        }
       }
     } catch (err) {
       setErrorMsg(err.message || 'Не удалось загрузить список архивов');
+    } finally {
+      setArchivesLoading(false);
+      setArchivesLoadingMore(false);
+    }
+  };
+
+  const handleArchiveRetentionChange = async (rawDays) => {
+    const days = Number(rawDays);
+    if (days > 0) {
+      const ok = window.confirm(
+        `Установить срок хранения архивов ${days} дн.? Архивы и история правок старше ${days} дней будут удалены автоматически.`
+      );
+      if (!ok) return;
+    }
+    setIsChangingArchiveRetention(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await adminUpdateArchiveSettings(days);
+      setArchiveRetentionDays(days);
+      setSuccessMsg(res.message || 'Срок хранения архивов обновлен');
+      await loadArchives();
+    } catch (err) {
+      setErrorMsg(err.message || 'Ошибка обновления срока хранения архивов');
+    } finally {
+      setIsChangingArchiveRetention(false);
+    }
+  };
+
+  const handleCleanupOldArchives = async () => {
+    if (archiveRetentionDays <= 0) return;
+    if (!window.confirm(`Удалить все архивы смен и историю правок старше ${archiveRetentionDays} дн.?`)) {
+      return;
+    }
+    setArchivesLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await adminCleanupArchives(archiveRetentionDays);
+      setSuccessMsg(res.message || 'Старые архивы очищены');
+      await loadArchives();
+    } catch (err) {
+      setErrorMsg(err.message || 'Ошибка очистки старых архивов');
     } finally {
       setArchivesLoading(false);
     }
@@ -516,6 +599,7 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
   const handleViewArchiveDetail = async (archiveId) => {
     setArchiveDetailLoading(true);
     setArchiveFlightSearch('');
+    setSelectedArchiveFlightHistory(null);
     try {
       const res = await adminGetArchiveDetail(archiveId);
       if (res && res.archive) {
@@ -527,6 +611,45 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
       setArchiveDetailLoading(false);
     }
   };
+
+  const getFlightAuditHistoryFromArchive = useMemo(() => {
+    if (!selectedArchiveDetail || !Array.isArray(selectedArchiveDetail.audit_logs)) {
+      return () => [];
+    }
+    const byId = new Map();
+    const byPair = new Map();
+    selectedArchiveDetail.audit_logs.forEach((entry) => {
+      const fId = String(entry.flight_id || '').trim();
+      if (fId) {
+        if (!byId.has(fId)) byId.set(fId, []);
+        byId.get(fId).push(entry);
+      }
+      const cleanNum = String(entry.flight_number || '').replace(/[-\s]/g, '').toUpperCase();
+      const fDate = String(entry.flight_date || '').trim();
+      if (cleanNum && fDate) {
+        const pairKey = `${cleanNum}_${fDate}`;
+        if (!byPair.has(pairKey)) byPair.set(pairKey, []);
+        byPair.get(pairKey).push(entry);
+      }
+    });
+
+    return (flightObj) => {
+      const fId = String(flightObj?.id || '').trim();
+      const cleanNum = String(flightObj?.flight_number || flightObj?.flight || '').replace(/[-\s]/g, '').toUpperCase();
+      const fDate = String(flightObj?.flight_date || '').trim();
+      const mergedMap = new Map();
+      if (fId && byId.has(fId)) {
+        byId.get(fId).forEach((item) => mergedMap.set(item.id, item));
+      }
+      if (cleanNum && fDate) {
+        const pairKey = `${cleanNum}_${fDate}`;
+        if (byPair.has(pairKey)) {
+          byPair.get(pairKey).forEach((item) => mergedMap.set(item.id, item));
+        }
+      }
+      return Array.from(mergedMap.values()).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+    };
+  }, [selectedArchiveDetail]);
 
   const handleDeleteArchive = async (archiveId, title) => {
     if (window.confirm(`Вы уверены, что хотите удалить архивный снимок #${archiveId} (${title})?`)) {
@@ -814,9 +937,9 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
           >
             <Archive className="w-3.5 h-3.5" />
             <span>Архив смен</span>
-            {archives.length > 0 && (
+            {(archivesTotal > 0 || archives.length > 0) && (
               <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                {archives.length}
+                {archivesTotal || archives.length}
               </span>
             )}
           </button>
@@ -1532,51 +1655,140 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
         <div className="space-y-4">
           
           {/* Action Toolbar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-850/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-2 flex-1 max-w-md">
-              <div className="relative w-full">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Поиск по дате, смене или диспетчеру..."
-                  value={archiveSearch}
-                  onChange={(e) => setArchiveSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                />
-                {archiveSearch && (
-                  <button 
-                    onClick={() => setArchiveSearch('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+          <div className="bg-slate-50 dark:bg-slate-850/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {/* Поиск и диапазон дат */}
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                <div className="relative flex-1 min-w-[180px] max-w-xs">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Поиск по дате, смене или диспетчеру..."
+                    value={archiveSearch}
+                    onChange={(e) => setArchiveSearch(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && loadArchives({ append: false })}
+                    className="w-full pl-9 pr-7 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                  />
+                  {archiveSearch && (
+                    <button 
+                      onClick={() => {
+                        setArchiveSearch('');
+                        loadArchives({ append: false, search: '' });
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">с</span>
+                  <input
+                    type="date"
+                    value={archiveDateFrom}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setArchiveDateFrom(val);
+                      loadArchives({ append: false, dateFrom: val });
+                    }}
+                    className="px-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                  />
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">по</span>
+                  <input
+                    type="date"
+                    value={archiveDateTo}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setArchiveDateTo(val);
+                      loadArchives({ append: false, dateTo: val });
+                    }}
+                    className="px-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                  />
+                  {(archiveSearch || archiveDateFrom || archiveDateTo) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setArchiveSearch('');
+                        setArchiveDateFrom('');
+                        setArchiveDateTo('');
+                        loadArchives({ append: false, search: '', dateFrom: '', dateTo: '' });
+                      }}
+                      className="px-2 py-1 text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      title="Сбросить фильтры"
+                    >
+                      Сброс
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Срок хранения, объём и действия */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-[11px]">
+                  <Database className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <span className="text-slate-500 dark:text-slate-400">Снимков:</span>
+                  <strong className="text-slate-900 dark:text-slate-100">{archivesTotal}</strong>
+                  <span className="text-slate-300 dark:text-slate-700">|</span>
+                  <strong className="font-mono text-sky-600 dark:text-sky-400">{formatBytes(archivesTotalSizeBytes)}</strong>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs">
+                  <Clock className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                  <span className="text-slate-500 dark:text-slate-400 text-[11px] font-medium whitespace-nowrap">
+                    Хранить:
+                  </span>
+                  <select
+                    value={archiveRetentionDays}
+                    disabled={isChangingArchiveRetention || isModerator}
+                    onChange={(e) => handleArchiveRetentionChange(e.target.value)}
+                    className="bg-transparent text-slate-900 dark:text-slate-100 font-extrabold focus:outline-none cursor-pointer text-xs disabled:opacity-75 disabled:cursor-not-allowed"
+                    title={isModerator ? 'Срок хранения настраивается только Администратором' : 'Выбрать срок хранения архивов смен'}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <option value={0}>Бессрочно</option>
+                    <option value={30}>30 дней</option>
+                    <option value={90}>3 месяца (90 дн.)</option>
+                    <option value={180}>6 месяцев (180 дн.)</option>
+                    <option value={365}>1 год (365 дн.)</option>
+                  </select>
+                </div>
+
+                {archiveRetentionDays > 0 && !isModerator && (
+                  <button
+                    type="button"
+                    onClick={handleCleanupOldArchives}
+                    disabled={archivesLoading}
+                    className="flex items-center gap-1 px-2.5 py-1.5 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-300 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 rounded-lg text-xs font-semibold transition-colors"
+                    title={`Удалить архивы старше ${archiveRetentionDays} дн.`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Очистить старые</span>
                   </button>
                 )}
-              </div>
-            </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                onClick={loadArchives}
-                disabled={archivesLoading}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-bold transition-all border border-slate-200 dark:border-slate-700"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${archivesLoading ? 'animate-spin' : ''}`} />
-                <span>Обновить</span>
-              </button>
+                <button
+                  onClick={() => loadArchives({ append: false })}
+                  disabled={archivesLoading}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-bold transition-all border border-slate-200 dark:border-slate-700"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${archivesLoading ? 'animate-spin' : ''}`} />
+                  <span>Обновить</span>
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Список архивных снимков */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
             <div className="overflow-x-auto max-h-[55vh]">
-              <table className="w-full text-left border-collapse text-xs min-w-[660px]">
+              <table className="w-full text-left border-collapse text-xs min-w-[700px]">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-850/90 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider sticky top-0 z-10">
                     <th className="px-3.5 py-2.5"># ID</th>
                     <th className="px-3.5 py-2.5">Интервал смены</th>
                     <th className="px-3.5 py-2.5">Диспетчер</th>
                     <th className="px-3.5 py-2.5">Причина снимка</th>
-                    <th className="px-3.5 py-2.5 text-center">Рейсов</th>
+                    <th className="px-3.5 py-2.5 text-center">Рейсов / Объём</th>
                     <th className="px-3.5 py-2.5">Дата и время</th>
                     <th className="px-3.5 py-2.5 text-right">Действия</th>
                   </tr>
@@ -1598,17 +1810,7 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                       </td>
                     </tr>
                   ) : (
-                    archives
-                      .filter(a => {
-                        if (!archiveSearch.trim()) return true;
-                        const q = archiveSearch.toLowerCase();
-                        return (
-                          (a.date_interval || '').toLowerCase().includes(q) ||
-                          (a.dispatcher_name || '').toLowerCase().includes(q) ||
-                          String(a.id).includes(q)
-                        );
-                      })
-                      .map(a => (
+                    archives.map(a => (
                         <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-slate-850/50 transition-colors">
                           <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-400 font-bold">
                             #{a.id}
@@ -1633,10 +1835,15 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                               </span>
                             )}
                           </td>
-                          <td className="px-3.5 py-2.5 text-center">
+                          <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
                             <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                               {a.flights_count}
                             </span>
+                            {a.size_bytes > 0 && (
+                              <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                                {formatBytes(a.size_bytes)}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                             {a.created_at ? a.created_at.slice(0, 19) : '-'}
@@ -1647,7 +1854,7 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                                 onClick={() => handleViewArchiveDetail(a.id)}
                                 disabled={archiveDetailLoading}
                                 className="px-2.5 py-1 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1"
-                                title="Просмотреть полный состав рейсов смены"
+                                title="Просмотреть полный состав рейсов смены и историю правок"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>Состав</span>
@@ -1669,6 +1876,26 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                 </tbody>
               </table>
             </div>
+
+            {archivesTotal > 0 && (
+              <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-850/80 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span>
+                  Показано <strong className="text-slate-900 dark:text-slate-100">{archives.length}</strong> из{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">{archivesTotal}</strong> снимков
+                </span>
+                {archives.length < archivesTotal && (
+                  <button
+                    type="button"
+                    onClick={() => loadArchives({ append: true })}
+                    disabled={archivesLoadingMore}
+                    className="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+                  >
+                    {archivesLoadingMore && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{archivesLoadingMore ? 'Загрузка...' : 'Загрузить ещё'}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2368,7 +2595,7 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                   </span>
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
-                  Диспетчер: <strong>{selectedArchiveDetail.dispatcher_name}</strong> • Снимок от: {selectedArchiveDetail.created_at} • Рейсов: {selectedArchiveDetail.flights_count}
+                  Диспетчер: <strong>{selectedArchiveDetail.dispatcher_name}</strong> • Снимок от: {selectedArchiveDetail.created_at} • Рейсов: {selectedArchiveDetail.flights_count} • Правок: {Array.isArray(selectedArchiveDetail.audit_logs) ? selectedArchiveDetail.audit_logs.length : 0}
                 </p>
               </div>
             </div>
@@ -2383,7 +2610,10 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                 <span>JSON</span>
               </button>
               <button
-                onClick={() => setSelectedArchiveDetail(null)}
+                onClick={() => {
+                  setSelectedArchiveDetail(null);
+                  setSelectedArchiveFlightHistory(null);
+                }}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800"
               >
                 <X className="w-4 h-4" />
@@ -2414,7 +2644,7 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
           <div className="p-2.5 sm:p-4 overflow-y-auto flex-1">
             <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
               <div className="overflow-x-auto max-h-[60vh]">
-                <table className="w-full text-left border-collapse text-xs min-w-[850px]">
+                <table className="w-full text-left border-collapse text-xs min-w-[920px]">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-850 border-b border-slate-200 dark:border-slate-800 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider sticky top-0 z-10">
                       <th className="px-2.5 py-2">Рейс</th>
@@ -2431,12 +2661,13 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                       <th className="px-2.5 py-2">Чекбоксы</th>
                       <th className="px-2.5 py-2">Статус</th>
                       <th className="px-2.5 py-2">Заметки</th>
+                      <th className="px-2.5 py-2 text-center">История</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono text-[11px]">
                     {(!selectedArchiveDetail.flights_data || selectedArchiveDetail.flights_data.length === 0) ? (
                       <tr>
-                        <td colSpan={14} className="px-4 py-8 text-center text-slate-400 font-sans">
+                        <td colSpan={15} className="px-4 py-8 text-center text-slate-400 font-sans">
                           Нет сохраненных рейсов в этом снимке
                         </td>
                       </tr>
@@ -2451,8 +2682,10 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                             (f.route_airports || f.route_city || '').toLowerCase().includes(q)
                           );
                         })
-                        .map((f, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-850/50">
+                        .map((f, idx) => {
+                          const flightAudit = getFlightAuditHistoryFromArchive(f);
+                          return (
+                          <tr key={f.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-850/50">
                             <td className="px-2.5 py-1.5 font-bold text-slate-900 dark:text-slate-100 font-sans whitespace-nowrap">
                               {f.flight_number || f.flight || '-'}
                             </td>
@@ -2503,8 +2736,24 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
                             <td className="px-2.5 py-1.5 font-sans text-[10px] text-slate-500 max-w-[150px] truncate" title={f.notes || ''}>
                               {f.notes || '—'}
                             </td>
+                            <td className="px-2.5 py-1.5 text-center font-sans whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedArchiveFlightHistory({ flight: f, history: flightAudit })}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors border ${
+                                  flightAudit.length > 0
+                                    ? 'bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300'
+                                    : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                                }`}
+                                title={`Открыть историю изменений рейса (${flightAudit.length})`}
+                              >
+                                <History className="w-3 h-3" />
+                                <span>{flightAudit.length}</span>
+                              </button>
+                            </td>
                           </tr>
-                        ))
+                          );
+                        })
                     )}
                   </tbody>
                 </table>
@@ -2514,7 +2763,10 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
 
           <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 flex justify-end">
             <button
-              onClick={() => setSelectedArchiveDetail(null)}
+              onClick={() => {
+                setSelectedArchiveDetail(null);
+                setSelectedArchiveFlightHistory(null);
+              }}
               className="px-4 py-1.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold"
             >
               Закрыть просмотр
@@ -2524,6 +2776,20 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
           </div>
         </div>
       )}
+
+    {/* Modal: История изменений рейса из архивного снимка */}
+    <FlightHistoryModal
+      isOpen={Boolean(selectedArchiveFlightHistory)}
+      onClose={() => setSelectedArchiveFlightHistory(null)}
+      flight={selectedArchiveFlightHistory?.flight}
+      staticHistory={selectedArchiveFlightHistory?.history || []}
+      archiveContext={selectedArchiveDetail ? {
+        id: selectedArchiveDetail.id,
+        dateInterval: selectedArchiveDetail.date_interval,
+        createdAt: selectedArchiveDetail.created_at
+      } : null}
+      zIndexClass="z-[80]"
+    />
     </>
   );
 }
