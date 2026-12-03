@@ -157,6 +157,7 @@ def init_db():
             baggage VARCHAR(255) NULL,
             szv_sent TINYINT(1) DEFAULT 0,
             ldm_sent TINYINT(1) DEFAULT 0,
+            ldm_auto_applied TINYINT(1) DEFAULT 0,
             astra_times_sent TINYINT(1) DEFAULT 0,
             status VARCHAR(32) DEFAULT 'pending',
             notes TEXT NULL,
@@ -354,6 +355,13 @@ def init_db():
         except Exception:
             pass
 
+        # Автомиграция: добавление колонки ldm_auto_applied в plan_flights
+        try:
+            cursor.execute("ALTER TABLE plan_flights ADD COLUMN ldm_auto_applied TINYINT(1) DEFAULT 0;")
+            conn.commit()
+        except Exception:
+            pass
+
         # Автомиграция: добавление колонок категорий пассажиров pax_m, pax_f, pax_ch, pax_inf
         for col in ["pax_m", "pax_f", "pax_ch", "pax_inf"]:
             try:
@@ -436,6 +444,7 @@ def init_db():
             baggage TEXT,
             szv_sent INTEGER DEFAULT 0,
             ldm_sent INTEGER DEFAULT 0,
+            ldm_auto_applied INTEGER DEFAULT 0,
             astra_times_sent INTEGER DEFAULT 0,
             status TEXT DEFAULT 'pending',
             notes TEXT,
@@ -600,7 +609,7 @@ def init_db():
             pass
 
         # Автомиграция: добавление колонок если их еще нет
-        for col in ["ac_type", "unread_changes", "crew_manual", "fuel_confirmed", "pax_m", "pax_f", "pax_ch", "pax_inf", "inbound_flight", "inbound_dep", "inbound_takeoff_time", "inbound_landing_calc", "inbound_landing_time", "outbound_takeoff_time", "plane_status"]:
+        for col in ["ac_type", "unread_changes", "crew_manual", "fuel_confirmed", "ldm_auto_applied", "pax_m", "pax_f", "pax_ch", "pax_inf", "inbound_flight", "inbound_dep", "inbound_takeoff_time", "inbound_landing_calc", "inbound_landing_time", "outbound_takeoff_time", "plane_status"]:
             try:
                 cursor.execute(f"ALTER TABLE plan_flights ADD COLUMN {col} TEXT;")
                 conn.commit()

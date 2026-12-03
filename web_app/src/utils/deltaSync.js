@@ -7,6 +7,7 @@
  */
 
 import { lookupFleetWb, getAircraftMtow } from './fleetWbLookup.js';
+import { isRenDeparture } from './validators.js';
 
 // Поля, которые контролируются и обновляются из AviaBit
 export const TRACKED_AVIABIT_FIELDS = [
@@ -440,6 +441,7 @@ export function smartMergeWithDelta(currentFlights = [], incomingFlights = [], o
 
   let totalNewChanges = 0;
   let newFlightsCount = 0;
+  let autoLdmCount = 0;
 
   const mergedFlights = [];
   const matchedOldIds = new Set();
@@ -653,6 +655,7 @@ export function smartMergeWithDelta(currentFlights = [], incomingFlights = [], o
     if (old.lir_sent !== undefined) merged.lir_sent = old.lir_sent;
     if (old.szv_sent !== undefined) merged.szv_sent = old.szv_sent;
     if (old.ldm_sent !== undefined) merged.ldm_sent = old.ldm_sent;
+    if (old.ldm_auto_applied !== undefined) merged.ldm_auto_applied = Boolean(old.ldm_auto_applied);
     if (old.astra_times_sent !== undefined) merged.astra_times_sent = old.astra_times_sent;
 
     // 4. Сохраняем статус рейса (включая closed)
@@ -660,6 +663,20 @@ export function smartMergeWithDelta(currentFlights = [], incomingFlights = [], o
       merged.status = old.status;
     } else {
       merged.status = inc.status || 'pending';
+    }
+
+    // 4.1. Автопростановка LDM при наличии обеих телеграмм LDM и CPM в AviaBit
+    // Срабатывает строго после выпуска (СЗВ) и только один раз на рейс
+    if (inc.ldm_cpm_received && merged.szv_sent && !merged.ldm_sent && !merged.ldm_auto_applied) {
+      merged.ldm_sent = true;
+      merged.ldm_auto_applied = true;
+      const isRen = isRenDeparture(merged);
+      if (!isRen) {
+        merged.status = 'closed';
+      } else {
+        merged.status = merged.astra_times_sent ? 'closed' : 'released';
+      }
+      autoLdmCount++;
     }
 
     // 5. Прикрепляем неподтвержденные изменения (без фантомных детей/младенцев)
@@ -710,6 +727,9 @@ export function smartMergeWithDelta(currentFlights = [], incomingFlights = [], o
           alreadyMovedFlight.crew = f.crew;
           alreadyMovedFlight.crew_manual = true;
         }
+        if (f.ldm_auto_applied && !alreadyMovedFlight.ldm_auto_applied) {
+          alreadyMovedFlight.ldm_auto_applied = true;
+        }
         // Старую строчку в предыдущих сутках НЕ добавляем — она перенесена!
         return;
       }
@@ -753,7 +773,8 @@ export function smartMergeWithDelta(currentFlights = [], incomingFlights = [], o
   return {
     mergedFlights,
     totalNewChanges,
-    newFlightsCount
+    newFlightsCount,
+    autoLdmCount
   };
 }
 

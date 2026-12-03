@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS `plan_flights` (
     `baggage` VARCHAR(255) NULL,
     `szv_sent` TINYINT(1) DEFAULT 0,
     `ldm_sent` TINYINT(1) DEFAULT 0,
+    `ldm_auto_applied` TINYINT(1) DEFAULT 0,
     `astra_times_sent` TINYINT(1) DEFAULT 0,
     `status` VARCHAR(32) DEFAULT 'pending',
     `notes` TEXT NULL,

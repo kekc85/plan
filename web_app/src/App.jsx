@@ -90,6 +90,7 @@ function normalizeFlight(f) {
   const lir_sent = f.lir_sent === true || f.lir_sent === 1 || f.lir_sent === '1' || f.lir_sent === 'true';
   const szv_sent = f.szv_sent === true || f.szv_sent === 1 || f.szv_sent === '1' || f.szv_sent === 'true';
   const ldm_sent = f.ldm_sent === true || f.ldm_sent === 1 || f.ldm_sent === '1' || f.ldm_sent === 'true';
+  const ldm_auto_applied = f.ldm_auto_applied === true || f.ldm_auto_applied === 1 || f.ldm_auto_applied === '1' || f.ldm_auto_applied === 'true';
   const astra_times_sent = isRen && (f.astra_times_sent === true || f.astra_times_sent === 1 || f.astra_times_sent === '1' || f.astra_times_sent === 'true');
   const crew_manual = f.crew_manual === true || f.crew_manual === 1 || f.crew_manual === '1' || f.crew_manual === 'true';
 
@@ -129,6 +130,7 @@ function normalizeFlight(f) {
     lir_sent,
     szv_sent,
     ldm_sent,
+    ldm_auto_applied,
     astra_times_sent, 
     crew_manual,
     ac_type,
@@ -916,16 +918,17 @@ export default function App() {
             ? deletedFlightKeysRef.current
             : deletedFlightKeys;
 
-          const { mergedFlights, totalNewChanges, newFlightsCount } = smartMergeWithDelta(
+          const { mergedFlights, totalNewChanges, newFlightsCount, autoLdmCount } = smartMergeWithDelta(
             prevFlights,
             result.flights,
             { deletedFlightKeys: activeDeleted }
           );
 
-          if (totalNewChanges > 0 || newFlightsCount > 0) {
+          if (totalNewChanges > 0 || newFlightsCount > 0 || autoLdmCount > 0) {
             const msgParts = [];
             if (totalNewChanges > 0) msgParts.push(`изменено ${totalNewChanges} параметров`);
             if (newFlightsCount > 0) msgParts.push(`новых рейсов: ${newFlightsCount}`);
+            if (autoLdmCount > 0) msgParts.push(`LDM авто: ${autoLdmCount}`);
             setChangeToast(`AviaBit: ${msgParts.join(', ')}`);
             setTimeout(() => setChangeToast(null), 8000);
           }

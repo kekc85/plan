@@ -143,6 +143,7 @@ export default function AviaBitFetchModal({
       let finalFlights = result.flights || [];
       let totalChanges = 0;
       let newCount = 0;
+      let autoLdmCount = 0;
 
       // Умное слияние с сохранением данных предыдущего диспетчера и детекцией изменений.
       // При загрузке по кнопке AviaBit загружаются полностью все рейсы за выбранный промежуток (ignoreDeleted: true)
@@ -160,13 +161,14 @@ export default function AviaBitFetchModal({
         finalFlights = mergeResult.mergedFlights;
         totalChanges = mergeResult.totalNewChanges;
         newCount = mergeResult.newFlightsCount;
+        autoLdmCount = mergeResult.autoLdmCount || 0;
       }
 
       finalFlights = sortFlightsChronologically(finalFlights);
 
       let successText = `Успешно загружено ${finalFlights.length} рейсов!`;
-      if (totalChanges > 0 || newCount > 0) {
-        successText += ` Изменений: ${totalChanges}${newCount > 0 ? `, новых: ${newCount}` : ''}`;
+      if (totalChanges > 0 || newCount > 0 || autoLdmCount > 0) {
+        successText += ` Изменений: ${totalChanges}${newCount > 0 ? `, новых: ${newCount}` : ''}${autoLdmCount > 0 ? `, LDM авто: ${autoLdmCount}` : ''}`;
       }
       setSuccessMsg(successText);
       setTimeout(() => {

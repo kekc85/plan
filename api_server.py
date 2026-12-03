@@ -1504,6 +1504,7 @@ def get_current_shift():
             "baggage": str(r.get("baggage") or ""),
             "szv_sent": bool(r.get("szv_sent")),
             "ldm_sent": bool(r.get("ldm_sent")),
+            "ldm_auto_applied": bool(r.get("ldm_auto_applied")),
             "astra_times_sent": bool(r.get("astra_times_sent")),
             "status": str(r.get("status") or "pending"),
             "notes": str(r.get("notes") or ""),
@@ -1684,7 +1685,7 @@ def save_shift_state(req: SaveShiftRequest, current_user: Optional[dict] = Depen
         id, shift_id, flight_number, flight_date, route_city, route_airports,
         departure_time, release_time, ac_num, ac_type, ac_config, pax, pax_m, pax_f, pax_ch, pax_inf, crew,
         fuel_block, fuel_trip, fuel_taxi, fuel_confirmed, dow, doi, galley, mtow, crew_manual,
-        lir_sent, cargo, mail, baggage, szv_sent, ldm_sent, astra_times_sent,
+        lir_sent, cargo, mail, baggage, szv_sent, ldm_sent, ldm_auto_applied, astra_times_sent,
         status, notes, inbound_flight, inbound_dep, inbound_takeoff_time,
         inbound_landing_calc, inbound_landing_time, outbound_takeoff_time,
         plane_status, unread_changes, sort_order, updated_at
@@ -1692,7 +1693,7 @@ def save_shift_state(req: SaveShiftRequest, current_user: Optional[dict] = Depen
         %s, %s, %s, %s, %s, %s,
         %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
         %s, %s, %s, %s, %s, %s, %s, %s, %s,
-        %s, %s, %s, %s, %s, %s, %s,
+        %s, %s, %s, %s, %s, %s, %s, %s,
         %s, %s, %s, %s, %s,
         %s, %s, %s,
         %s, %s, %s, %s
@@ -1735,6 +1736,7 @@ def save_shift_state(req: SaveShiftRequest, current_user: Optional[dict] = Depen
             str(f.get("baggage") or ""),
             1 if f.get("szv_sent") else 0,
             1 if f.get("ldm_sent") else 0,
+            1 if f.get("ldm_auto_applied") else 0,
             1 if f.get("astra_times_sent") else 0,
             f.get("status") or "pending",
             f.get("notes") or "",
@@ -1817,8 +1819,18 @@ def smart_merge_schedules(req: SmartMergeRequest, current_user: Optional[dict] =
             merged["lir_sent"] = old.get("lir_sent", False)
             merged["szv_sent"] = old.get("szv_sent", False)
             merged["ldm_sent"] = old.get("ldm_sent", False)
+            merged["ldm_auto_applied"] = bool(old.get("ldm_auto_applied", False))
             merged["astra_times_sent"] = old.get("astra_times_sent", False)
             merged["notes"] = old.get("notes") or inc.get("notes") or ""
+
+            # Автопростановка LDM при наличии обеих телеграмм LDM и CPM (строго после выпуска СЗВ, однократно)
+            if inc.get("ldm_cpm_received") and merged["szv_sent"] and not merged["ldm_sent"] and not merged["ldm_auto_applied"]:
+                merged["ldm_sent"] = True
+                merged["ldm_auto_applied"] = True
+                route_air = str(merged.get("route_airports") or merged.get("airports") or "").strip().upper()
+                dep_code = str(merged.get("dep") or "").strip().upper()
+                is_ren = dep_code in ("REN", "UWOO") or bool(re.match(r"^(REN|UWOO)([-\/\s]|$)", route_air))
+                merged["status"] = ("closed" if merged["astra_times_sent"] else "released") if is_ren else "closed"
             
             # 1. Сохраняем ручные диспетчерские поля
             for field in ["fuel_block", "fuel_trip", "fuel_taxi", "dow", "doi", "galley", "mtow", "baggage"]:
@@ -2146,6 +2158,8 @@ def fetch_schedule(req: FetchScheduleRequest, current_user: dict = Depends(get_c
             "baggage": str(row.get("baggage") or ""),
             "szv_sent": False,
             "ldm_sent": False,
+            "ldm_auto_applied": False,
+            "ldm_cpm_received": bool(row.get("ldm_cpm_received", False)),
             "astra_times_sent": False,
             "status": "pending",
             "notes": "",

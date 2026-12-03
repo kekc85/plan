@@ -407,7 +407,25 @@ class AviaBitClient:
                 best_cfp_t = t
                 break
 
-        result = {}
+        # 3. Проверка наличия обеих телеграмм LDM и CPM
+        has_ldm = False
+        has_cpm = False
+        for t in all_telegrams:
+            t_code = str(t.get("name") or t.get("telexCode") or t.get("code") or "").strip().upper()
+            if not t_code:
+                continue
+            if re.search(r"(^|[^A-Z])LDM($|[^A-Z])", t_code):
+                has_ldm = True
+            if re.search(r"(^|[^A-Z])CPM($|[^A-Z])", t_code):
+                has_cpm = True
+            if has_ldm and has_cpm:
+                break
+
+        result = {
+            "has_ldm": has_ldm,
+            "has_cpm": has_cpm,
+            "ldm_cpm_received": bool(has_ldm and has_cpm)
+        }
 
         if best_load_t:
             t_id = best_load_t.get("id") or best_load_t.get("telexID")
@@ -1170,6 +1188,7 @@ def process_flights(
             "galley": galley_val or "D",
             "cargo": cargo_val,
             "mail": mail_val,
+            "ldm_cpm_received": bool(telex_data.get("ldm_cpm_received", False)) if isinstance(telex_data, dict) else False,
             "dep": dep,
             "arr": arr,
             "inbound_flight": inbound_flight,

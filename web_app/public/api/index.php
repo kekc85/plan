@@ -123,7 +123,7 @@ function getFleetMtow($tail, $operator = '') {
 }
 
 function runDatabaseMigrationsOnce($pdo) {
-    $markerFile = __DIR__ . '/.db_schema_v3_ready';
+    $markerFile = __DIR__ . '/.db_schema_v4_ready';
     if (file_exists($markerFile)) {
         return;
     }
@@ -142,6 +142,7 @@ function runDatabaseMigrationsOnce($pdo) {
         "ALTER TABLE plan_flights ADD COLUMN crew_manual TINYINT(1) DEFAULT 0",
         "ALTER TABLE plan_flights ADD COLUMN fuel_confirmed TINYINT(1) DEFAULT 0",
         "ALTER TABLE plan_flights ADD COLUMN mtow_manual TINYINT(1) DEFAULT 0",
+        "ALTER TABLE plan_flights ADD COLUMN ldm_auto_applied TINYINT(1) DEFAULT 0",
         "ALTER TABLE plan_flights ADD COLUMN pax_m VARCHAR(16) NULL",
         "ALTER TABLE plan_flights ADD COLUMN pax_f VARCHAR(16) NULL",
         "ALTER TABLE plan_flights ADD COLUMN pax_ch VARCHAR(16) NULL",
@@ -1554,6 +1555,7 @@ if ($route === '/shift/current') {
             'baggage' => (string)($r['baggage'] ?? ''),
             'szv_sent' => (bool)$r['szv_sent'],
             'ldm_sent' => (bool)$r['ldm_sent'],
+            'ldm_auto_applied' => !empty($r['ldm_auto_applied']),
             'astra_times_sent' => (bool)$r['astra_times_sent'],
             'status' => (string)($r['status'] ?? 'pending'),
             'notes' => (string)($r['notes'] ?? ''),
@@ -1735,7 +1737,7 @@ if ($route === '/shift/save') {
                 id, shift_id, flight_number, flight_date, route_city, route_airports,
                 departure_time, release_time, ac_num, ac_type, ac_config, pax, pax_m, pax_f, pax_ch, pax_inf, crew,
                 fuel_block, fuel_trip, fuel_taxi, fuel_confirmed, dow, doi, galley, mtow, mtow_manual, crew_manual,
-                lir_sent, cargo, mail, baggage, szv_sent, ldm_sent, astra_times_sent,
+                lir_sent, cargo, mail, baggage, szv_sent, ldm_sent, ldm_auto_applied, astra_times_sent,
                 status, notes, inbound_flight, inbound_dep, inbound_takeoff_time,
                 inbound_landing_calc, inbound_landing_time, outbound_takeoff_time,
                 plane_status, unread_changes, sort_order, updated_at
@@ -1743,7 +1745,7 @@ if ($route === '/shift/save') {
                 ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?, ?
@@ -1798,6 +1800,7 @@ if ($route === '/shift/save') {
                 (string)($f['baggage'] ?? ''),
                 !empty($f['szv_sent']) ? 1 : 0,
                 !empty($f['ldm_sent']) ? 1 : 0,
+                !empty($f['ldm_auto_applied']) ? 1 : 0,
                 !empty($f['astra_times_sent']) ? 1 : 0,
                 (string)($f['status'] ?? 'pending'),
                 (string)($f['notes'] ?? ''),
@@ -1880,8 +1883,19 @@ if ($route === '/shift/smart_merge') {
             $item['lir_sent'] = !empty($old['lir_sent']);
             $item['szv_sent'] = !empty($old['szv_sent']);
             $item['ldm_sent'] = !empty($old['ldm_sent']);
+            $item['ldm_auto_applied'] = !empty($old['ldm_auto_applied']);
             $item['astra_times_sent'] = !empty($old['astra_times_sent']);
             $item['notes'] = !empty($old['notes']) ? $old['notes'] : ($inc['notes'] ?? '');
+
+            // Автопростановка LDM при наличии обеих телеграмм LDM и CPM в AviaBit (строго после выпуска СЗВ, однократно)
+            if (!empty($inc['ldm_cpm_received']) && $item['szv_sent'] && !$item['ldm_sent'] && !$item['ldm_auto_applied']) {
+                $item['ldm_sent'] = true;
+                $item['ldm_auto_applied'] = true;
+                $routeAir = strtoupper(trim((string)($item['route_airports'] ?? $item['airports'] ?? '')));
+                $depCode = strtoupper(trim((string)($item['dep'] ?? '')));
+                $isRen = ($depCode === 'REN' || $depCode === 'UWOO' || preg_match('/^(REN|UWOO)([-\/\s]|$)/', $routeAir) === 1);
+                $item['status'] = $isRen ? ($item['astra_times_sent'] ? 'closed' : 'released') : 'closed';
+            }
 
             // 1. Сохраняем ручные диспетчерские поля
             if (!empty($old['fuel_confirmed'])) {
@@ -2871,6 +2885,7 @@ if ($route === '/fetch_schedule') {
         // 2.4 Выбор приоритетной грузовой телеграммы (FBL -> FFM -> UWS -> LDM) и CFP и батч-загрузка их текстов
         $msgReqs = [];
         $bestMeta = [];
+        $ldmCpmFlags = [];
         foreach ($candidates as $c) {
             $pfId = $c['pfRecordId'] ?? null;
             if (!$pfId || empty($telexLists[$pfId])) continue;
@@ -2882,6 +2897,22 @@ if ($route === '/fetch_schedule') {
                     foreach ($items as $it) $allTelegrams[] = $it;
                 }
             }
+
+            // Проверяем наличие обеих телеграмм LDM и CPM в списке телеграмм рейса
+            $hasLdmTelex = false;
+            $hasCpmTelex = false;
+            foreach ($allTelegrams as $t) {
+                $tCode = strtoupper(trim((string)($t['name'] ?? $t['telexCode'] ?? $t['code'] ?? '')));
+                if ($tCode === '') continue;
+                if (preg_match('/(^|[^A-Z])LDM($|[^A-Z])/', $tCode) === 1) {
+                    $hasLdmTelex = true;
+                }
+                if (preg_match('/(^|[^A-Z])CPM($|[^A-Z])/', $tCode) === 1) {
+                    $hasCpmTelex = true;
+                }
+                if ($hasLdmTelex && $hasCpmTelex) break;
+            }
+            $ldmCpmFlags[$pfId] = ($hasLdmTelex && $hasCpmTelex);
 
             $bestT = null;
             foreach (['FBL', 'FFM', 'UWS', 'LDM'] as $targetName) {
@@ -3187,6 +3218,8 @@ if ($route === '/fetch_schedule') {
             'baggage' => '',
             'szv_sent' => false,
             'ldm_sent' => false,
+            'ldm_auto_applied' => false,
+            'ldm_cpm_received' => !empty($ldmCpmFlags[$pfId]),
             'astra_times_sent' => false,
             'status' => 'pending',
             'notes' => '',

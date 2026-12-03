@@ -244,6 +244,10 @@ function FlightRow({
   const handleStatusSelectChange = (e) => {
     const newStatus = e.target.value;
     const updates = { status: newStatus };
+    if (flight.ldm_sent && newStatus !== 'closed') {
+      // Фиксируем, что LDM был снят вручную, чтобы авто-сверка не возвращала его
+      updates.ldm_auto_applied = true;
+    }
 
     if (newStatus === 'pending') {
       // Ожидание: все чекбоксы сброшены
@@ -659,6 +663,8 @@ function FlightRow({
         updates.status = 'closed';
       }
     } else {
+      // Запоминаем ручное снятие LDM, чтобы авто-сверка AviaBit не выставляла его снова
+      updates.ldm_auto_applied = true;
       if (flight.status === 'closed' && !isRen) {
         updates.status = flight.szv_sent ? 'released' : (flight.lir_sent ? 'lir_sent' : 'prepared');
       }
