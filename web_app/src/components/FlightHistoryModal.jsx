@@ -22,6 +22,7 @@ import {
 import { fetchFlightHistory } from '../utils/api';
 
 const CATEGORY_MAP = {
+  pax: ['pax', 'pax_m', 'pax_f', 'pax_ch', 'pax_inf'],
   weights_fuel: ['fuel_block', 'fuel_trip', 'fuel_taxi', 'fuel_confirmed', 'dow', 'doi', 'galley', 'mtow', 'pax', 'pax_ch', 'pax_inf', 'crew', 'cargo', 'mail', 'baggage'],
   statuses: ['status', 'lir_sent', 'szv_sent', 'ldm_sent', 'astra_times_sent'],
   schedule_plane: ['flight', 'flight_number', 'flight_date', 'time', 'departure_time', 'release_time', 'ac_num', 'ac_type', 'ac_config', 'route_city', 'route_airports'],
@@ -34,6 +35,8 @@ const FIELD_ICONS = {
   fuel_taxi: Fuel,
   fuel_confirmed: Fuel,
   pax: Users,
+  pax_m: Users,
+  pax_f: Users,
   pax_ch: Users,
   pax_inf: Users,
   crew: Users,
@@ -266,6 +269,19 @@ export default function FlightHistoryModal({
               )}
             >
               Все ({history.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('pax')}
+              className={'flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all ' + (
+                selectedCategory === 'pax'
+                  ? 'bg-cyan-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+              )}
+              title="Показать только изменения по пассажирам (PAX, дети, младенцы)"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>PAX</span>
             </button>
             <button
               type="button"

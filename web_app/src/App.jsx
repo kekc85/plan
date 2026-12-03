@@ -141,6 +141,29 @@ function normalizeFlight(f) {
   };
 }
 
+// Единый детерминированный хэш состояния смены для фоновой синхронизации между вкладками/ПК
+function buildShiftSyncHash(info, list = []) {
+  return JSON.stringify({
+    s: info || null,
+    f: (Array.isArray(list) ? list : []).map(f => ({
+      id: f.id,
+      status: f.status,
+      time: f.time,
+      fuel: f.fuel_block,
+      notes: f.notes,
+      ac: f.ac_num,
+      pax: f.pax,
+      pax_ch: String(f.pax_ch ?? '0'),
+      pax_inf: String(f.pax_inf ?? '0'),
+      lir: Boolean(f.lir_sent),
+      szv: Boolean(f.szv_sent),
+      ldm: Boolean(f.ldm_sent),
+      ldm_auto: Boolean(f.ldm_auto_applied),
+      unread: f.unread_changes
+    }))
+  });
+}
+
 export default function App() {
   const [isDark, setIsDark] = useState(() => {
     const savedTheme = getStoredWithMigration('theme');
@@ -267,6 +290,7 @@ export default function App() {
   const isSavingToServerRef = React.useRef(false);
   const lastServerDataHashRef = React.useRef('');
   const lastServerVersionRef = React.useRef('');
+  const autoSaveTimerRef = React.useRef(null);
   // Режим активности окна: 'focused' | 'visible' | 'hidden'
   // focused  — браузер в фокусе (пользователь работает в программе)
   // visible  — вкладка видна, но фокус в другой программе (Excel, 1С на другом мониторе)
@@ -327,6 +351,11 @@ export default function App() {
   const deletedFlightKeysRef = React.useRef(deletedFlightKeys);
   deletedFlightKeysRef.current = deletedFlightKeys;
 
+  const latestFlightsRef = React.useRef(flights);
+  latestFlightsRef.current = flights;
+  const latestShiftInfoRef = React.useRef(shiftInfo);
+  latestShiftInfoRef.current = shiftInfo;
+
   // Подсчет общего количества неподтвержденных изменений
   const unreadChangesCount = React.useMemo(() => countUnreadChanges(flights), [flights]);
 
@@ -369,10 +398,7 @@ export default function App() {
               }
             }
           }
-          lastServerDataHashRef.current = JSON.stringify({
-            s: data.shiftInfo || null,
-            f: (data.flights || []).map(f => ({ id: f.id, status: f.status, time: f.time, fuel: f.fuel_block, notes: f.notes, ac: f.ac_num, pax: f.pax, unread: f.unread_changes }))
-          });
+          lastServerDataHashRef.current = buildShiftSyncHash(data.shiftInfo, data.flights);
         }
         isInitialServerSyncCompletedRef.current = true;
       })
@@ -443,15 +469,18 @@ export default function App() {
       return;
     }
 
-    const timer = setTimeout(async () => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+
+    autoSaveTimerRef.current = setTimeout(async () => {
+      autoSaveTimerRef.current = null;
       try {
         isSavingToServerRef.current = true;
         await saveShift(shiftInfo, flights);
         hasUserModifiedRef.current = false;
-        lastServerDataHashRef.current = JSON.stringify({
-          s: shiftInfo || null,
-          f: flights.map(f => ({ id: f.id, status: f.status, time: f.time, fuel: f.fuel_block, notes: f.notes, ac: f.ac_num, pax: f.pax, unread: f.unread_changes }))
-        });
+        lastServerDataHashRef.current = buildShiftSyncHash(shiftInfo, flights);
       } catch (e) {
         console.warn('Auto-save error:', e);
       } finally {
@@ -459,7 +488,12 @@ export default function App() {
       }
     }, 2000);
 
-    return () => clearTimeout(timer);
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
   }, [flights, shiftInfo]);
 
   // Фоновая синхронизация с сервером между вкладками / устройствами (Smart Version Polling)
@@ -487,10 +521,7 @@ export default function App() {
           if (verData && verData.version) {
             lastServerVersionRef.current = verData.version;
           }
-          const remoteHash = JSON.stringify({
-            s: data.shiftInfo || null,
-            f: data.flights.map(f => ({ id: f.id, status: f.status, time: f.time, fuel: f.fuel_block, notes: f.notes, ac: f.ac_num, pax: f.pax, unread: f.unread_changes }))
-          });
+          const remoteHash = buildShiftSyncHash(data.shiftInfo, data.flights);
 
           if (lastServerDataHashRef.current && remoteHash !== lastServerDataHashRef.current) {
             lastServerDataHashRef.current = remoteHash;
@@ -848,10 +879,7 @@ export default function App() {
       } catch (e) {}
       // Немедленное сохранение подтверждения на сервер без ожидания дебаунса
       saveShift(shiftInfo, ackFlights).catch(err => console.warn('Instant ack save error:', err));
-      lastServerDataHashRef.current = JSON.stringify({
-        s: shiftInfo || null,
-        f: ackFlights.map(f => ({ id: f.id, status: f.status, time: f.time, fuel: f.fuel_block, notes: f.notes, ac: f.ac_num, pax: f.pax, unread: f.unread_changes }))
-      });
+      lastServerDataHashRef.current = buildShiftSyncHash(shiftInfo, ackFlights);
       return ackFlights;
     });
   }, [shiftInfo]);
@@ -1217,8 +1245,26 @@ export default function App() {
     setCurrentUser(null);
   };
 
-  // Открытие истории изменений рейса (Flight Audit Trail, мемоизировано)
-  const handleOpenFlightHistory = useCallback((flight) => {
+  // Открытие истории изменений рейса (Flight Audit Trail, с мгновенным до-сохранением правок)
+  const handleOpenFlightHistory = useCallback(async (flight) => {
+    if (isInitialServerSyncCompletedRef.current && hasUserModifiedRef.current && !isSavingToServerRef.current) {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      try {
+        isSavingToServerRef.current = true;
+        const curInfo = latestShiftInfoRef.current;
+        const curFlights = latestFlightsRef.current;
+        await saveShift(curInfo, curFlights);
+        hasUserModifiedRef.current = false;
+        lastServerDataHashRef.current = buildShiftSyncHash(curInfo, curFlights);
+      } catch (e) {
+        console.warn('Flush save before opening flight history error:', e);
+      } finally {
+        isSavingToServerRef.current = false;
+      }
+    }
     setSelectedHistoryFlight(flight);
     setIsHistoryModalOpen(true);
   }, []);

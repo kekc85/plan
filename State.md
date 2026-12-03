@@ -1,3 +1,6 @@
+- 2026-12-03: Фильтр `PAX` в истории рейса, мгновенное сохранение и расширенный хэш синхронизации (`FlightHistoryModal.jsx`, `App.jsx`):
+  - В `FlightHistoryModal.jsx` добавлена категория и кнопка фильтра `PAX` (`pax`, `pax_m`, `pax_f`, `pax_ch`, `pax_inf`).
+  - В `App.jsx` добавлено мгновенное сохранение несохранённых правок перед открытием истории рейса (`handleOpenFlightHistory`) и общий хелпер `buildShiftSyncHash` с учётом `pax_ch`, `pax_inf` и флагов чекбоксов.
 - 2026-12-03: Автопростановка чекбокса `LDM` по наличию обеих телеграмм `LDM` и `CPM` в AviaBit (`index.php`, `parser.py`, `api_server.py`, `deltaSync.js`, `App.jsx`, `AviaBitFetchModal.jsx`, `FlightRow.jsx`, `db.py`, `schema.sql`):
   - При получении расписания (`telex-list`) фиксируется флаг `ldm_cpm_received` (только когда присутствуют обе телеграммы — `LDM` и `CPM`).
   - При слиянии расписания (`smartMergeWithDelta` / `/shift/smart_merge`) чекбокс `ldm_sent` выставляется автоматически строго после выпуска (`szv_sent = true`), однократно (флаг `ldm_auto_applied` в `plan_flights`, миграция `.db_schema_v4_ready`): при ручном снятии `LDM` или смене статуса с `closed` флаг `ldm_auto_applied = true` блокирует повторное автопроставление.
