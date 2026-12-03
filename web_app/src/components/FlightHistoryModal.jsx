@@ -23,7 +23,7 @@ import { fetchFlightHistory } from '../utils/api';
 
 const CATEGORY_MAP = {
   pax: ['pax', 'pax_m', 'pax_f', 'pax_ch', 'pax_inf'],
-  weights_fuel: ['fuel_block', 'fuel_trip', 'fuel_taxi', 'fuel_confirmed', 'dow', 'doi', 'galley', 'mtow', 'pax', 'pax_ch', 'pax_inf', 'crew', 'cargo', 'mail', 'baggage'],
+  weights_fuel: ['fuel_block', 'fuel_trip', 'fuel_taxi', 'fuel_confirmed', 'dow', 'doi', 'galley', 'mtow', 'crew', 'cargo', 'mail', 'baggage'],
   statuses: ['status', 'lir_sent', 'szv_sent', 'ldm_sent', 'astra_times_sent'],
   schedule_plane: ['flight', 'flight_number', 'flight_date', 'time', 'departure_time', 'release_time', 'ac_num', 'ac_type', 'ac_config', 'route_city', 'route_airports'],
   notes: ['notes']
