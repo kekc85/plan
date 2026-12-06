@@ -91,12 +91,12 @@ function FlightRow({
     }
     // Автоматический пересчет DOW и DOI при изменении экипажа или кухни
     if (field === 'crew' || field === 'galley') {
-      if (!flight.dow_manual) {
+      if (!flight.dow_manual || !flight.doi_manual) {
         const simulated = { ...flight, ...updates };
         const wb = lookupFleetWb(simulated);
         if (wb && wb.success) {
-          updates.dow = String(wb.dow);
-          updates.doi = String(wb.doi);
+          if (!flight.dow_manual) updates.dow = String(wb.dow);
+          if (!flight.doi_manual) updates.doi = String(wb.doi);
         }
       }
     }
@@ -211,12 +211,12 @@ function FlightRow({
       const detected = detectPlaneType({ ...flight, ac_num: formatted });
       if (detected) updates.ac_type = detected;
     }
-    if (!flight.dow_manual) {
+    if (!flight.dow_manual || !flight.doi_manual) {
       const simulated = { ...flight, ...updates };
       const wb = lookupFleetWb(simulated);
       if (wb && wb.success) {
-        updates.dow = String(wb.dow);
-        updates.doi = String(wb.doi);
+        if (!flight.dow_manual) updates.dow = String(wb.dow);
+        if (!flight.doi_manual) updates.doi = String(wb.doi);
       }
     }
     if (!flight.mtow_manual) {
@@ -493,6 +493,10 @@ function FlightRow({
     if (wbParams.doi) params.set('doi', wbParams.doi);
     if (wbParams.galley) params.set('galley', wbParams.galley);
     if (wbParams.mtow) params.set('mtow', wbParams.mtow);
+    if (flight.dow_manual) params.set('dow_manual', '1');
+    if (flight.doi_manual) params.set('doi_manual', '1');
+    if (flight.crew_manual) params.set('crew_manual', '1');
+    if (flight.mtow_manual) params.set('mtow_manual', '1');
     params.set('return_url', window.location.href);
 
     // Прямой переход в этой же вкладке: 100% надежность без блокировок Chrome
@@ -600,6 +604,10 @@ function FlightRow({
     if (wbParams.doi) params.set('doi', wbParams.doi);
     if (wbParams.galley) params.set('galley', wbParams.galley);
     if (wbParams.mtow) params.set('mtow', wbParams.mtow);
+    if (flight.dow_manual) params.set('dow_manual', '1');
+    if (flight.doi_manual) params.set('doi_manual', '1');
+    if (flight.crew_manual) params.set('crew_manual', '1');
+    if (flight.mtow_manual) params.set('mtow_manual', '1');
 
     params.set('return_url', window.location.href);
 

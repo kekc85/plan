@@ -116,6 +116,39 @@
       color: #fff;
     }
 
+    .galley-selector {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #2d3748;
+      border-radius: 5px;
+      padding: 2px 6px;
+      border: 1px solid #4a5568;
+    }
+
+    .galley-lbl {
+      font-size: 11px;
+      font-weight: 700;
+      color: #cbd5e0;
+      white-space: nowrap;
+    }
+
+    .galley-select {
+      background: #1a202c;
+      color: #fbd38d;
+      border: 1px solid #4a5568;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .galley-select:hover, .galley-select:focus {
+      border-color: #63b3ed;
+    }
+
     .status-badge {
       font-size: 11.5px;
       font-weight: 700;
@@ -124,9 +157,160 @@
       background: #38a169;
       color: #fff;
     }
+    .status-badge.warn {
+      background: #d69e2e;
+      color: #1a202c;
+    }
     .status-badge.danger {
       background: #e53e3e;
       color: #fff;
+    }
+
+    /* Горизонтальная лента истории сформированных LoadSheet (скрывается при печати) */
+    .ls-history-bar {
+      width: 100%;
+      max-width: 980px;
+      background: #1a1e24;
+      color: #e2e8f0;
+      padding: 7px 12px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+      border: 1px solid #2d3748;
+      box-sizing: border-box;
+    }
+
+    .ls-history-left, .ls-history-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .ls-history-title {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #90cdf4;
+      white-space: nowrap;
+      letter-spacing: 0.3px;
+    }
+
+    .ls-history-tabs {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 2px 0;
+      scrollbar-width: thin;
+      scrollbar-color: #4a5568 #1a1e24;
+    }
+
+    .ls-history-empty {
+      font-size: 11px;
+      color: #718096;
+      font-style: italic;
+      white-space: nowrap;
+      padding: 2px 6px;
+    }
+
+    .ls-history-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #2d3748;
+      color: #e2e8f0;
+      border: 1px solid #4a5568;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 11px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: all 0.14s ease;
+    }
+
+    .ls-history-tab:hover {
+      background: #3a475c;
+      border-color: #63b3ed;
+    }
+
+    .ls-history-tab.active {
+      background: #2b6cb0;
+      border-color: #63b3ed;
+      color: #ffffff;
+      box-shadow: 0 0 0 1px rgba(99, 179, 237, 0.45);
+    }
+
+    .ls-history-tab-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .ls-tab-flt {
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .ls-tab-meta {
+      font-size: 10.5px;
+      color: #cbd5e0;
+      font-weight: 600;
+    }
+
+    .ls-history-tab.active .ls-tab-meta {
+      color: #ebf8ff;
+    }
+
+    .ls-tab-badge-manual {
+      color: #f6e05e;
+      font-size: 11px;
+      line-height: 1;
+    }
+
+    .ls-tab-badge-pending {
+      color: #f6ad55;
+      font-size: 10px;
+      line-height: 1;
+      animation: lsPulseDot 1.6s infinite;
+    }
+
+    @keyframes lsPulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .ls-tab-close {
+      background: transparent;
+      border: none;
+      color: #a0aec0;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1;
+      padding: 0 2px;
+      cursor: pointer;
+      border-radius: 3px;
+    }
+
+    .ls-tab-close:hover {
+      color: #feb2b2;
+      background: rgba(229, 62, 62, 0.25);
+    }
+
+    .btn-refresh-pending {
+      background: #d69e2e !important;
+      color: #1a202c !important;
+      border-color: #f6e05e !important;
+      box-shadow: 0 0 8px rgba(236, 201, 75, 0.45);
+    }
+
+    .btn-refresh-pending:hover {
+      background: #ecc94b !important;
     }
 
     /* ЛИСТ А4 (ЧЕТКО НА ВЕСЬ ЛИСТ А4 - 210 x 297 мм) */
@@ -1267,7 +1451,7 @@
         print-color-adjust: exact !important;
       }
 
-      .top-toolbar, .modal-backdrop {
+      .top-toolbar, .ls-history-bar, .modal-backdrop {
         display: none !important;
       }
 
@@ -1347,6 +1531,19 @@
         <button type="button" class="season-btn active" id="btnSeasonSummer" onclick="setSeason('summer')">Лето (Взр 75 кг)</button>
         <button type="button" class="season-btn" id="btnSeasonWinter" onclick="setSeason('winter')">Зима (Взр 80 кг)</button>
       </div>
+      <div class="galley-selector" title="Кухня (Pantry) для расчёта DOW и DOI по справочнику флота">
+        <span class="galley-lbl">🍽 Кухня:</span>
+        <select id="selGalley" class="galley-select" onchange="onGalleySelectChange(this.value)">
+          <option value="A">A</option>
+          <option value="B">B</option>
+          <option value="C">C</option>
+          <option value="D" selected>D</option>
+          <option value="E">E</option>
+          <option value="F">F</option>
+          <option value="G">G</option>
+          <option value="K">K</option>
+        </select>
+      </div>
       <button type="button" class="btn btn-secondary" onclick="openSettingsModal()" title="Настроить нормативы веса пассажиров">⚙ Веса</button>
       <div class="zoom-controls" style="display: inline-flex; align-items: center; gap: 4px; background: #2d3748; padding: 2px 6px; border-radius: 6px;" title="Масштаб отображения бланка на экране">
         <span style="font-size: 11px; font-weight: bold; color: #a0aec0;">🔍 Масштаб:</span>
@@ -1364,6 +1561,21 @@
     <div class="toolbar-right">
       <button type="button" class="btn btn-danger" onclick="resetForm()" title="Очистить все поля бланка">🗑 Очистить бланк</button>
       <button type="button" class="btn btn-primary" onclick="triggerPrint()" title="Распечатать документ на принтере или сохранить в PDF">🖨 Печать / PDF</button>
+    </div>
+  </div>
+
+  <!-- Горизонтальная лента истории LoadSheet (скрывается при печати) -->
+  <div class="ls-history-bar" id="lsHistoryBar">
+    <div class="ls-history-left">
+      <span class="ls-history-title" id="lsHistoryTitle">📂 История (0)</span>
+      <button type="button" class="btn btn-secondary" onclick="createNewBlankLoadsheet()" style="padding: 3px 8px; font-size: 11px;" title="Создать новый чистый LoadSheet">+ Новый</button>
+    </div>
+    <div class="ls-history-tabs" id="lsHistoryTabs">
+      <span class="ls-history-empty">История рейсов пуста</span>
+    </div>
+    <div class="ls-history-right">
+      <button type="button" class="btn btn-secondary" id="btnRefreshFromSource" onclick="handleRefreshActiveFromSource()" style="padding: 3px 9px; font-size: 11px;" title="Подтянуть актуальные данные из AeroPlan 2.0 / AeroBag для текущего рейса">↻ Обновить</button>
+      <button type="button" class="btn btn-secondary" onclick="clearAllLoadsheetHistory()" style="padding: 3px 8px; font-size: 11px;" title="Очистить всю историю LoadSheet">🗑 История</button>
     </div>
   </div>
 
@@ -2662,14 +2874,14 @@
     }
 
     // Установка сезона
-    function setSeason(season) {
+    function setSeason(season, skipCalc = false) {
       paxWeights.season = season;
       saveConfigToStorage();
       const btnSummer = document.getElementById('btnSeasonSummer');
       const btnWinter = document.getElementById('btnSeasonWinter');
       if (btnSummer) btnSummer.classList.toggle('active', season === 'summer');
       if (btnWinter) btnWinter.classList.toggle('active', season === 'winter');
-      calculate();
+      if (!skipCalc) calculate();
     }
 
     function saveConfigToStorage() {
@@ -3173,10 +3385,45 @@
         badge.className = 'status-badge danger';
         badge.textContent = `⚠ ${errors[0]}`;
         badge.title = errors.join('\n');
+      } else if (window._crewMatrixWarning) {
+        badge.className = 'status-badge warn';
+        badge.textContent = window._crewMatrixWarning;
+        badge.title = window._crewMatrixWarning;
       } else {
         badge.className = 'status-badge';
         badge.textContent = '✔ Все весовые лимиты в норме';
         badge.title = '';
+      }
+    }
+
+    // Очистка полей бланка без подтверждения (для переключения записей истории)
+    function clearFormSilent() {
+      window._isRestoringLoadsheet = true;
+      try {
+        const inputs = document.querySelectorAll('input.ls-input, input.sig-input, input.lmc-sub-input, input.balance-item-input');
+        inputs.forEach(inp => {
+          inp.value = '';
+          delete inp.dataset.manual;
+        });
+
+        const textareas = document.querySelectorAll('textarea');
+        textareas.forEach(t => { t.value = ''; });
+
+        for (let i = 1; i <= 6; i++) {
+          const signEl = document.getElementById(`lmc_sign_${i}`);
+          if (signEl) signEl.value = '1';
+          const btn = document.getElementById(`lmc_btn_${i}`);
+          if (btn) btn.textContent = '+';
+        }
+
+        window._activeLoadsheetOperator = '';
+        window._crewMatrixWarning = '';
+        syncGalleySelectorUI('D');
+        if (typeof updateAirlineHeader === 'function') {
+          updateAirlineHeader('');
+        }
+      } finally {
+        window._isRestoringLoadsheet = false;
       }
     }
 
@@ -3185,27 +3432,11 @@
       if (!confirm('Вы действительно хотите очистить все поля бланка?')) {
         return;
       }
-      const inputs = document.querySelectorAll('input.ls-input, input.sig-input, input.lmc-sub-input, input.balance-item-input');
-      inputs.forEach(inp => {
-        inp.value = '';
-        delete inp.dataset.manual;
-      });
-      
-      const textareas = document.querySelectorAll('textarea');
-      textareas.forEach(t => t.value = '');
-
-      for (let i = 1; i <= 6; i++) {
-        const signEl = document.getElementById(`lmc_sign_${i}`);
-        if (signEl) signEl.value = '1';
-        const btn = document.getElementById(`lmc_btn_${i}`);
-        if (btn) btn.textContent = '+';
-      }
-
-      window._activeLoadsheetOperator = '';
-      if (typeof updateAirlineHeader === 'function') {
-        updateAirlineHeader('');
-      }
+      clearFormSilent();
       calculate();
+      if (typeof saveActiveLoadsheetToHistory === 'function' && activeLoadsheetHistoryId && activeLoadsheetHistoryId !== '__blank__') {
+        saveActiveLoadsheetToHistory(true);
+      }
     }
 
     let currentZoom = parseFloat(localStorage.getItem('wb_loadsheet_zoom')) || 1.25;
@@ -3523,6 +3754,9 @@
 
     // Переход в суточный план смены AeroPlan
     function handleNavigateToAeroPlan() {
+      if (typeof saveActiveLoadsheetToHistory === 'function') {
+        saveActiveLoadsheetToHistory(false);
+      }
       window.location.href = resolveAeroPlanTargetUrl();
     }
 
@@ -3533,6 +3767,9 @@
 
     // Переход в расчет загрузки багажа AeroBag с пробросом параметров текущего бланка
     function handleNavigateToAeroBag() {
+      if (typeof saveActiveLoadsheetToHistory === 'function') {
+        saveActiveLoadsheetToHistory(false);
+      }
       const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
       const baseAeroBagUrl = isLocal
         ? `${window.location.origin}/aerobag/`
@@ -3725,30 +3962,94 @@
     }
 
     window._fleetWbDataCache = null;
+    window._crewMatrixWarning = '';
+
+    function computeTakeoffFuel(blockRaw, taxiRaw, fallbackToFuel = '') {
+      const blk = parseInt(String(blockRaw || '').replace(/\D/g, ''), 10) || 0;
+      const tx = parseInt(String(taxiRaw || '').replace(/\D/g, ''), 10) || 0;
+      if (blk > 0) {
+        return String(Math.max(0, blk - tx));
+      }
+      const fb = String(fallbackToFuel || '').replace(/\D/g, '');
+      return fb || '';
+    }
+
+    function syncGalleySelectorUI(galleyCode, availablePantries = null) {
+      const code = String(galleyCode || 'D').toUpperCase().trim() || 'D';
+      window._activeLoadsheetGalley = code;
+      const sel = document.getElementById('selGalley');
+      if (!sel) return;
+
+      if (!Array.from(sel.options).some(opt => opt.value === code)) {
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = code;
+        sel.appendChild(opt);
+      }
+      if (Array.isArray(availablePantries) && availablePantries.length > 0) {
+        Array.from(sel.options).forEach(opt => {
+          const isAvail = availablePantries.includes(opt.value);
+          opt.textContent = isAvail ? opt.value : `${opt.value} (нет в табл.)`;
+        });
+      }
+      sel.value = code;
+    }
+
+    function onGalleySelectChange(val) {
+      syncGalleySelectorUI(val);
+      lookupAndApplyAircraftWb(true, 'galley');
+      if (typeof saveActiveLoadsheetToHistory === 'function') {
+        saveActiveLoadsheetToHistory(true);
+      }
+    }
 
     function getFleetWbDataCached() {
       if (window._fleetWbDataCache) {
         return Promise.resolve(window._fleetWbDataCache);
       }
-      return fetch('fleet_wb.json')
-        .then(r => r.json())
-        .then(wbData => {
-          window._fleetWbDataCache = wbData;
-          return wbData;
-        });
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const urls = isLocal
+        ? ['/data/fleet_wb.json', 'fleet_wb.json']
+        : (isLoadsheetTestContour()
+            ? ['https://boostandgo.ru/plan_2/data/fleet_wb.json', 'fleet_wb.json']
+            : ['https://boostandgo.ru/plan/data/fleet_wb.json', 'fleet_wb.json']);
+
+      const tryLoadNext = (idx) => {
+        if (idx >= urls.length) return Promise.resolve(null);
+        const url = urls[idx];
+        const sep = url.includes('?') ? '&' : '?';
+        return fetch(`${url}${sep}t=${Date.now()}`, { cache: 'no-store' })
+          .then(r => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+          })
+          .then(wbData => {
+            if (wbData && typeof wbData === 'object' && !Array.isArray(wbData) && Object.keys(wbData).length > 0) {
+              window._fleetWbDataCache = wbData;
+              return wbData;
+            }
+            throw new Error('Empty fleet_wb');
+          })
+          .catch(() => tryLoadNext(idx + 1));
+      };
+
+      return tryLoadNext(0);
     }
 
-    function lookupAndApplyAircraftWb(forceOverwrite = false) {
+    function lookupAndApplyAircraftWb(forceOverwrite = false, source = 'auto') {
       const curTailRaw = document.getElementById('f_acreg')?.value || '';
       const curTail = String(curTailRaw).toUpperCase().replace(/^(RA|РА)[-\s]?/i, '').replace(/\D/g, '').trim();
-      if (!curTail) return;
+      if (!curTail) {
+        window._crewMatrixWarning = '';
+        return;
+      }
 
       const flightInputEl = document.getElementById('f_flight');
       const curFlightStr = String(flightInputEl?.value || '').toUpperCase().trim();
       const curOp = detectLoadsheetOperator(curFlightStr, window._activeLoadsheetOperator || '');
 
       const crewInpEl = document.getElementById('f_crew');
-      const rawCrewVal = crewInpEl?.value || '';
+      const rawCrewVal = String(crewInpEl?.value || '').trim();
       const curGalley = String(window._activeLoadsheetGalley || 'D').toUpperCase().trim() || 'D';
 
       getFleetWbDataCached()
@@ -3768,9 +4069,14 @@
             }
           }
 
-          if (!configKey || !wbData[configKey]) return;
+          if (!configKey || !wbData[configKey]) {
+            window._crewMatrixWarning = '';
+            return;
+          }
           const cfg = wbData[configKey];
           let needRecalc = false;
+
+          syncGalleySelectorUI(curGalley, cfg.pantry_codes || null);
 
           // Определение оператора по базе флота (если в поле Flight указан только номер без кода)
           const cfgOp = detectLoadsheetOperator('', cfg.operator || '');
@@ -3782,11 +4088,12 @@
             updateAirlineHeader(resolvedOp);
           }
 
-          const setFieldIfNeeded = (id, val) => {
+          const shouldOverwrite = forceOverwrite && source !== 'auto';
+          const setFieldIfNeeded = (id, val, allowOverwrite = shouldOverwrite) => {
             if (val === undefined || val === null || val === '') return;
             const el = document.getElementById(id);
             if (!el) return;
-            if (forceOverwrite || !el.value) {
+            if (allowOverwrite || !el.value) {
               if (String(el.value) !== String(val)) {
                 el.value = val;
                 needRecalc = true;
@@ -3794,50 +4101,81 @@
             }
           };
 
-          // 1. Официальные предельные веса (MZFW, MTOW, MLAW) — зависят от борта
+          // 1. Официальные предельные веса (MZFW, MTOW, MLAW) — при смене борта/рейса или если пустые
+          const overwriteLimits = shouldOverwrite && (source === 'acreg' || source === 'flight');
           if (cfg.max_weights) {
-            setFieldIfNeeded('inp_max_zfw', cfg.max_weights.mzfw);
-            setFieldIfNeeded('inp_max_tow', cfg.max_weights.mtow);
-            setFieldIfNeeded('inp_max_law', cfg.max_weights.mlaw);
+            setFieldIfNeeded('inp_max_zfw', cfg.max_weights.mzfw, overwriteLimits);
+            setFieldIfNeeded('inp_max_tow', cfg.max_weights.mtow, overwriteLimits);
+            setFieldIfNeeded('inp_max_law', cfg.max_weights.mlaw, overwriteLimits);
           }
 
           // 2. Компоновка салона (Version), если не задана или при смене борта
           if (cfg.model) {
             const layoutVer = resolveLayoutVersionFromModel(cfg.model);
             if (layoutVer) {
-              setFieldIfNeeded('f_version', layoutVer);
+              setFieldIfNeeded('f_version', layoutVer, overwriteLimits);
             }
           }
 
-          // 3. DOW и DOI (при пустом экипаже или отсутствии в матрице подбирается стандартный для типа ВС)
-          const { crewCode, isDefault } = resolveDefaultCrewForLoadsheet(cfg, rawCrewVal);
-          if (crewCode && crewInpEl && (!crewInpEl.value || isDefault)) {
-            crewInpEl.value = crewCode;
-          }
-
-          let targetDow = '';
-          let targetDoi = '';
-          if (cfg.matrix && crewCode && cfg.matrix[crewCode]) {
-            const row = cfg.matrix[crewCode];
-            const cell = row[curGalley] || row['D'] || (cfg.pantry_codes && row[cfg.pantry_codes[0]]);
-            if (cell) {
-              targetDow = cell.dow;
-              targetDoi = cell.doi;
+          // 3. Экипаж, DOW и DOI: НИКОГДА не перезаписываем существующий или введенный вручную экипаж
+          let normUserCrew = '';
+          if (rawCrewVal) {
+            const cParts = rawCrewVal.split(/[\/\-\s]+/).filter(Boolean);
+            if (cParts.length >= 2 && !isNaN(parseInt(cParts[0], 10)) && !isNaN(parseInt(cParts[1], 10))) {
+              normUserCrew = `${parseInt(cParts[0], 10)}/${parseInt(cParts[1], 10)}`;
+            } else if (cParts.length === 1 && !isNaN(parseInt(cParts[0], 10))) {
+              normUserCrew = `${parseInt(cParts[0], 10)}/0`;
             }
           }
-          if (!targetDow && cfg.basic_weight) targetDow = cfg.basic_weight;
-          if (!targetDoi && cfg.basic_index) targetDoi = cfg.basic_index;
 
-          if (targetDow) {
-            setFieldIfNeeded('inp_dow', targetDow);
+          let targetCrewForMatrix = '';
+          let crewNotFoundInMatrix = false;
+
+          if (!rawCrewVal) {
+            const { crewCode } = resolveDefaultCrewForLoadsheet(cfg, '');
+            if (crewCode) {
+              if (crewInpEl) crewInpEl.value = crewCode;
+              targetCrewForMatrix = crewCode;
+            }
+            window._crewMatrixWarning = '';
+          } else if (normUserCrew && cfg.matrix && cfg.matrix[normUserCrew]) {
+            targetCrewForMatrix = normUserCrew;
+            window._crewMatrixWarning = '';
+          } else {
+            // Ручной или нестандартный экипаж не найден в матрице борта:
+            // сохраняем f_crew как есть и НЕ подменяем DOW/DOI чужими значениями от стандартного экипажа
+            crewNotFoundInMatrix = true;
+            window._crewMatrixWarning = `⚠ Экипаж ${rawCrewVal} не найден в таблице RA-${cfg.tail || curTail} — проверьте DOW/DOI вручную`;
+            needRecalc = true;
           }
-          if (targetDoi) {
-            const freeformEl = document.getElementById('inp_balance_freeform');
-            if (freeformEl) {
-              if (forceOverwrite && /^DOI:.*$/m.test(freeformEl.value)) {
-                freeformEl.value = freeformEl.value.replace(/^DOI:.*$/m, 'DOI: ' + targetDoi);
-              } else if (!freeformEl.value.includes('DOI:')) {
-                freeformEl.value = freeformEl.value ? (freeformEl.value + '\nDOI: ' + targetDoi) : ('DOI: ' + targetDoi);
+
+          if (!crewNotFoundInMatrix) {
+            let targetDow = '';
+            let targetDoi = '';
+            if (cfg.matrix && targetCrewForMatrix && cfg.matrix[targetCrewForMatrix]) {
+              const row = cfg.matrix[targetCrewForMatrix];
+              const cell = row[curGalley] || row['D'] || (cfg.pantry_codes && row[cfg.pantry_codes[0]]);
+              if (cell) {
+                targetDow = cell.dow;
+                targetDoi = cell.doi;
+              }
+            }
+            if (!targetDow && cfg.basic_weight) targetDow = cfg.basic_weight;
+            if (!targetDoi && cfg.basic_index) targetDoi = cfg.basic_index;
+
+            if (targetDow) {
+              setFieldIfNeeded('inp_dow', targetDow, shouldOverwrite);
+            }
+            if (targetDoi) {
+              const freeformEl = document.getElementById('inp_balance_freeform');
+              if (freeformEl) {
+                if (shouldOverwrite && /^DOI:.*$/m.test(freeformEl.value)) {
+                  freeformEl.value = freeformEl.value.replace(/^DOI:.*$/m, 'DOI: ' + targetDoi);
+                  needRecalc = true;
+                } else if (!freeformEl.value.includes('DOI:')) {
+                  freeformEl.value = freeformEl.value ? (freeformEl.value + '\nDOI: ' + targetDoi) : ('DOI: ' + targetDoi);
+                  needRecalc = true;
+                }
               }
             }
           }
@@ -3845,11 +4183,779 @@
           if (needRecalc) {
             calculate();
           }
+          if (typeof saveActiveLoadsheetToHistory === 'function' && activeLoadsheetHistoryId && !window._isRestoringLoadsheet) {
+            saveActiveLoadsheetToHistory(source === 'crew' || source === 'galley' || source === 'acreg' || source === 'flight');
+          }
         })
         .catch(e => console.warn('[Loadsheet] Error fetching fleet_wb.json:', e));
     }
 
+    // --- ИСТОРИЯ СФОРМИРОВАННЫХ LOADSHEET ---
+    const LS_HISTORY_STORAGE_KEY = 'wb_loadsheet_history_v1';
+    const LS_ACTIVE_ID_STORAGE_KEY = 'wb_loadsheet_active_id_v1';
+    let loadsheetHistory = [];
+    let activeLoadsheetHistoryId = null;
+    let _lsSaveDebounceTimer = null;
+    window._isRestoringLoadsheet = false;
+
+    function loadLoadsheetHistoryFromStorage() {
+      try {
+        const raw = localStorage.getItem(LS_HISTORY_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            loadsheetHistory = parsed;
+          }
+        }
+        activeLoadsheetHistoryId = localStorage.getItem(LS_ACTIVE_ID_STORAGE_KEY) || null;
+      } catch (e) {
+        loadsheetHistory = [];
+      }
+    }
+
+    function persistLoadsheetHistory() {
+      try {
+        localStorage.setItem(LS_HISTORY_STORAGE_KEY, JSON.stringify(loadsheetHistory));
+        if (activeLoadsheetHistoryId) {
+          localStorage.setItem(LS_ACTIVE_ID_STORAGE_KEY, activeLoadsheetHistoryId);
+        } else {
+          localStorage.removeItem(LS_ACTIVE_ID_STORAGE_KEY);
+        }
+      } catch (e) {
+        console.warn('[Loadsheet] Ошибка сохранения истории:', e);
+      }
+    }
+
+    function normalizeHistoryDateIso(rawDate) {
+      return formatLoadsheetDateToIso(rawDate || '');
+    }
+
+    function extractFlightDigitsForKey(rawFlight) {
+      const s = String(rawFlight || '')
+        .toUpperCase()
+        .replace(/^(N4|EO|NWS|KAR|NW|WZ|S7|SU|DP|UT|A4|U6|FV|5N|7R|KL|КЛ|Н4|ЕО|СВ|ИК)[-\s]?/i, '')
+        .replace(/^[A-ZА-Я][A-ZА-Я0-9]{0,2}[-\s]?/i, '');
+      const m = s.match(/\d+/);
+      return m ? String(parseInt(m[0], 10)) : '';
+    }
+
+    function buildLoadsheetRecordKey(flight, date) {
+      const digits = extractFlightDigitsForKey(flight);
+      const isoDate = normalizeHistoryDateIso(date);
+      if (digits && isoDate) return `ls_${digits}_${isoDate}`;
+      if (digits) return `ls_${digits}`;
+      return `ls_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    function sortLoadsheetHistory() {
+      loadsheetHistory.sort((a, b) => {
+        const dateA = normalizeHistoryDateIso(a.date || '');
+        const dateB = normalizeHistoryDateIso(b.date || '');
+        if (dateA && dateB && dateA !== dateB) {
+          return dateA.localeCompare(dateB);
+        }
+        const tA = String(a.dep_time || '').trim();
+        const tB = String(b.dep_time || '').trim();
+        if (!tA && !tB) return (b.updated_at || 0) - (a.updated_at || 0);
+        if (!tA) return 1;
+        if (!tB) return -1;
+        const [hA, mA] = tA.split(':').map(n => parseInt(n, 10) || 0);
+        const [hB, mB] = tB.split(':').map(n => parseInt(n, 10) || 0);
+        const minsDiff = (hA * 60 + mA) - (hB * 60 + mB);
+        if (minsDiff !== 0) return minsDiff;
+        return String(a.flight || '').localeCompare(String(b.flight || ''));
+      });
+    }
+
+    function captureCurrentLoadsheetSnapshot() {
+      const fields = {};
+      const manualIds = [];
+      const wrapper = document.querySelector('.sheet-wrapper');
+      if (wrapper) {
+        wrapper.querySelectorAll('input, textarea').forEach(el => {
+          if (!el.id) return;
+          fields[el.id] = el.value;
+          if (el.dataset && el.dataset.manual) {
+            manualIds.push(el.id);
+          }
+        });
+      }
+      const lmcSigns = {};
+      for (let i = 1; i <= 6; i++) {
+        const sEl = document.getElementById(`lmc_sign_${i}`);
+        if (sEl) lmcSigns[`lmc_sign_${i}`] = sEl.value || '1';
+      }
+      const flightVal = String(fields.f_flight || '').trim();
+      const fromVal = String(fields.f_from || '').trim().toUpperCase();
+      const toVal = String(fields.f_to || fields.dest_code_1 || '').trim().toUpperCase();
+      const dateVal = String(fields.f_date || '').trim();
+      const depTimeVal = String(fields.f_time || '').trim();
+      const acregVal = String(fields.f_acreg || '').trim().toUpperCase();
+
+      return {
+        flight: flightVal,
+        from: fromVal,
+        to: toVal,
+        date: dateVal,
+        dep_time: depTimeVal,
+        acreg: acregVal,
+        galley: String(window._activeLoadsheetGalley || document.getElementById('selGalley')?.value || 'D').toUpperCase().trim() || 'D',
+        season: paxWeights.season || 'summer',
+        operator: window._activeLoadsheetOperator || detectLoadsheetOperator(flightVal) || '',
+        fields,
+        manual_ids: manualIds,
+        lmc_signs: lmcSigns,
+        incoming_meta: window._incomingLoadsheetData || null
+      };
+    }
+
+    function restoreLoadsheetSnapshot(record) {
+      if (!record) return;
+      window._isRestoringLoadsheet = true;
+      try {
+        clearFormSilent();
+        window._isRestoringLoadsheet = true;
+
+        if (record.season && (record.season === 'summer' || record.season === 'winter')) {
+          setSeason(record.season, true);
+        }
+        syncGalleySelectorUI(record.galley || 'D');
+        window._activeLoadsheetOperator = record.operator || '';
+        window._incomingLoadsheetData = record.incoming_meta || null;
+
+        const fields = record.fields || {};
+        const manualSet = new Set(Array.isArray(record.manual_ids) ? record.manual_ids : []);
+        Object.entries(fields).forEach(([id, val]) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.value = val !== undefined && val !== null ? String(val) : '';
+          if (manualSet.has(id)) {
+            el.dataset.manual = '1';
+          }
+        });
+
+        const lmcSigns = record.lmc_signs || {};
+        for (let i = 1; i <= 6; i++) {
+          const signVal = String(lmcSigns[`lmc_sign_${i}`] || fields[`lmc_sign_${i}`] || '1');
+          const sEl = document.getElementById(`lmc_sign_${i}`);
+          const bEl = document.getElementById(`lmc_btn_${i}`);
+          if (sEl) sEl.value = signVal;
+          if (bEl) bEl.textContent = (signVal === '-1') ? '−' : '+';
+        }
+
+        updateAirlineHeader(record.operator || '');
+
+        for (let d = 1; d <= NUM_DEST_BLOCKS; d++) {
+          ['tr', 'b', 'c', 'm', 'uld'].forEach(type => {
+            let anyCpt = false;
+            for (let c = 1; c <= 5; c++) {
+              if (numVal(`cpt_${c}_${type}_${d}`) > 0) {
+                anyCpt = true;
+                break;
+              }
+            }
+            if (anyCpt && typeof onCptInput === 'function') {
+              onCptInput(d, type);
+            }
+          });
+          if (isDestBlockUsed(d) && typeof onPaxInput === 'function') {
+            onPaxInput(d);
+          }
+        }
+
+        syncAllDigitInputs();
+        calculate();
+      } finally {
+        window._isRestoringLoadsheet = false;
+      }
+      renderLoadsheetHistoryBar();
+    }
+
+    function saveActiveLoadsheetToHistory(markManual = false) {
+      if (window._isRestoringLoadsheet) return;
+      const snap = captureCurrentLoadsheetSnapshot();
+      const hasIdentity = Boolean(snap.flight || snap.acreg || snap.from || snap.to);
+
+      let targetId = activeLoadsheetHistoryId;
+      if (!targetId || targetId === '__blank__') {
+        if (!hasIdentity) return;
+        targetId = buildLoadsheetRecordKey(snap.flight, snap.date);
+      }
+
+      let existing = loadsheetHistory.find(item => item.id === targetId);
+      if (!existing && snap.flight) {
+        const candidateKey = buildLoadsheetRecordKey(snap.flight, snap.date);
+        existing = loadsheetHistory.find(item => item.id === candidateKey);
+        if (existing) targetId = existing.id;
+      }
+
+      if (existing) {
+        existing.flight = snap.flight;
+        existing.from = snap.from;
+        existing.to = snap.to;
+        existing.date = snap.date;
+        existing.dep_time = snap.dep_time;
+        existing.acreg = snap.acreg;
+        existing.galley = snap.galley;
+        existing.season = snap.season;
+        existing.operator = snap.operator;
+        existing.fields = snap.fields;
+        existing.manual_ids = snap.manual_ids;
+        existing.lmc_signs = snap.lmc_signs;
+        existing.incoming_meta = snap.incoming_meta;
+        if (markManual) existing.has_manual_edits = true;
+        existing.updated_at = Date.now();
+      } else {
+        loadsheetHistory.push({
+          id: targetId,
+          ...snap,
+          has_manual_edits: Boolean(markManual),
+          pending_update: null,
+          created_at: Date.now(),
+          updated_at: Date.now()
+        });
+      }
+
+      activeLoadsheetHistoryId = targetId;
+      sortLoadsheetHistory();
+      persistLoadsheetHistory();
+      renderLoadsheetHistoryBar();
+    }
+
+    function selectLoadsheetHistoryItem(id) {
+      if (!id || id === activeLoadsheetHistoryId) return;
+      saveActiveLoadsheetToHistory(false);
+      const target = loadsheetHistory.find(item => item.id === id);
+      if (!target) return;
+      activeLoadsheetHistoryId = target.id;
+      persistLoadsheetHistory();
+      restoreLoadsheetSnapshot(target);
+    }
+
+    function createNewBlankLoadsheet() {
+      saveActiveLoadsheetToHistory(false);
+      activeLoadsheetHistoryId = '__blank__';
+      persistLoadsheetHistory();
+      clearFormSilent();
+      calculate();
+      renderLoadsheetHistoryBar();
+      const fltEl = document.getElementById('f_flight');
+      if (fltEl) fltEl.focus();
+    }
+
+    function deleteLoadsheetHistoryItem(id, event) {
+      if (event) event.stopPropagation();
+      const idx = loadsheetHistory.findIndex(item => item.id === id);
+      if (idx === -1) return;
+      loadsheetHistory.splice(idx, 1);
+
+      if (activeLoadsheetHistoryId === id) {
+        if (loadsheetHistory.length > 0) {
+          const nextItem = loadsheetHistory[Math.min(idx, loadsheetHistory.length - 1)];
+          activeLoadsheetHistoryId = nextItem.id;
+          persistLoadsheetHistory();
+          restoreLoadsheetSnapshot(nextItem);
+          return;
+        } else {
+          activeLoadsheetHistoryId = '__blank__';
+          clearFormSilent();
+          calculate();
+        }
+      }
+      persistLoadsheetHistory();
+      renderLoadsheetHistoryBar();
+    }
+
+    function clearAllLoadsheetHistory() {
+      if (loadsheetHistory.length === 0) return;
+      if (!confirm('Очистить всю историю сформированных LoadSheet?')) return;
+      loadsheetHistory = [];
+      activeLoadsheetHistoryId = '__blank__';
+      persistLoadsheetHistory();
+      renderLoadsheetHistoryBar();
+    }
+
+    function renderLoadsheetHistoryBar() {
+      const titleEl = document.getElementById('lsHistoryTitle');
+      const tabsEl = document.getElementById('lsHistoryTabs');
+      const refreshBtn = document.getElementById('btnRefreshFromSource');
+      if (titleEl) {
+        titleEl.textContent = `📂 История (${loadsheetHistory.length})`;
+      }
+
+      const activeRecord = loadsheetHistory.find(item => item.id === activeLoadsheetHistoryId) || null;
+      if (refreshBtn) {
+        const hasPending = Boolean(activeRecord && activeRecord.pending_update);
+        refreshBtn.classList.toggle('btn-refresh-pending', hasPending);
+        refreshBtn.textContent = hasPending ? '↻ Обновить (новые данные)' : '↻ Обновить';
+      }
+
+      if (!tabsEl) return;
+      tabsEl.innerHTML = '';
+
+      if (loadsheetHistory.length === 0) {
+        const emptySpan = document.createElement('span');
+        emptySpan.className = 'ls-history-empty';
+        emptySpan.textContent = 'История рейсов пуста — откройте рейс из AeroPlan / AeroBag или введите номер вручную';
+        tabsEl.appendChild(emptySpan);
+        return;
+      }
+
+      loadsheetHistory.forEach(item => {
+        const btn = document.createElement('div');
+        btn.className = 'ls-history-tab' + (item.id === activeLoadsheetHistoryId ? ' active' : '');
+        btn.setAttribute('role', 'button');
+        btn.setAttribute('tabindex', '0');
+        btn.onclick = () => selectLoadsheetHistoryItem(item.id);
+        btn.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            selectLoadsheetHistoryItem(item.id);
+          }
+        };
+
+        const mainSpan = document.createElement('span');
+        mainSpan.className = 'ls-history-tab-main';
+
+        const fltSpan = document.createElement('span');
+        fltSpan.className = 'ls-tab-flt';
+        fltSpan.textContent = item.flight || item.acreg || 'Рейс';
+        mainSpan.appendChild(fltSpan);
+
+        const metaParts = [];
+        if (item.dep_time) metaParts.push(item.dep_time);
+        if (item.from && item.to) metaParts.push(`${item.from}-${item.to}`);
+        else if (item.to) metaParts.push(item.to);
+        if (item.acreg) metaParts.push(item.acreg);
+
+        if (metaParts.length > 0) {
+          const metaSpan = document.createElement('span');
+          metaSpan.className = 'ls-tab-meta';
+          metaSpan.textContent = metaParts.join(' · ');
+          mainSpan.appendChild(metaSpan);
+        }
+
+        if (item.has_manual_edits) {
+          const editBadge = document.createElement('span');
+          editBadge.className = 'ls-tab-badge-manual';
+          editBadge.title = 'Есть ручные правки на бланке';
+          editBadge.textContent = '✎';
+          mainSpan.appendChild(editBadge);
+        }
+
+        if (item.pending_update) {
+          const pendBadge = document.createElement('span');
+          pendBadge.className = 'ls-tab-badge-pending';
+          pendBadge.title = 'Доступны свежие данные из AeroPlan / AeroBag — нажмите «Обновить»';
+          pendBadge.textContent = '●';
+          mainSpan.appendChild(pendBadge);
+        }
+
+        btn.appendChild(mainSpan);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'ls-tab-close';
+        closeBtn.title = 'Удалить рейс из истории';
+        closeBtn.textContent = '×';
+        closeBtn.onclick = (e) => deleteLoadsheetHistoryItem(item.id, e);
+        btn.appendChild(closeBtn);
+
+        tabsEl.appendChild(btn);
+      });
+    }
+
+    async function fetchLatestAeroPlanShiftForLoadsheet() {
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const endpoints = isLocal
+        ? ['/api/shift/current']
+        : (isLoadsheetTestContour()
+            ? ['https://boostandgo.ru/plan_2/api/shift/current', 'https://boostandgo.ru/plan_test/api/shift/current']
+            : ['https://boostandgo.ru/plan/api/shift/current']);
+
+      for (const apiEndpoint of endpoints) {
+        let timerId = null;
+        try {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          if (controller) {
+            timerId = setTimeout(() => controller.abort(), 2000);
+          }
+          const res = await fetch(apiEndpoint, {
+            cache: 'no-store',
+            signal: controller ? controller.signal : undefined
+          });
+          if (timerId) clearTimeout(timerId);
+          if (res && res.ok) {
+            const payload = await res.json();
+            if (payload && Array.isArray(payload.flights) && payload.flights.length > 0) {
+              return payload.flights;
+            }
+          }
+        } catch (e) {
+          if (timerId) clearTimeout(timerId);
+        }
+      }
+
+      try {
+        const rawShift = localStorage.getItem('aeroplan_shift_journal_active_flights');
+        if (rawShift) {
+          const parsed = JSON.parse(rawShift);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+
+      return null;
+    }
+
+    function enrichIncomingPayloadWithAeroPlanFlights(data, shiftFlights) {
+      if (!data || !Array.isArray(shiftFlights) || shiftFlights.length === 0) return null;
+      const incomingFlt = String(data.flight || data.f_flight || data.flight_no || data.flight_number || '').replace(/\D/g, '');
+      const cleanIncomingFlt = incomingFlt ? String(parseInt(incomingFlt, 10)) : '';
+      if (!cleanIncomingFlt) return null;
+
+      const normDate = (d) => {
+        if (!d) return '';
+        const s = String(d).trim().split('T')[0];
+        if (s.includes('-')) {
+          const p = s.split('-');
+          if (p.length === 3 && p[0].length === 4) return `${p[2].padStart(2, '0')}.${p[1].padStart(2, '0')}`;
+        }
+        if (s.includes('.')) {
+          const p = s.split('.');
+          if (p.length >= 2) return `${p[0].padStart(2, '0')}.${p[1].padStart(2, '0')}`;
+        }
+        return s;
+      };
+      const targetDateNorm = normDate(data.date || data.f_date || data.flight_date);
+      const matched = shiftFlights.find(f => {
+        const fn = String(f.flight || f.flight_no || '').replace(/\D/g, '');
+        if (!fn || String(parseInt(fn, 10)) !== cleanIncomingFlt) return false;
+        const fd = normDate(f.flight_date);
+        if (targetDateNorm && fd && targetDateNorm !== fd) return false;
+        return true;
+      });
+      if (!matched) return null;
+
+      const matchedFlightStr = matched.flight || matched.flight_no || '';
+      const matchedOp = detectLoadsheetOperator(matchedFlightStr, matched.operator || '');
+      if (!data.operator && matchedOp) data.operator = matchedOp;
+      if (matchedFlightStr && !detectLoadsheetOperator(data.flight_full || data.flight || '', data.operator || '')) {
+        data.flight = matchedFlightStr;
+      }
+      if (!data.acreg && !data.ac_num && matched.ac_num) data.acreg = matched.ac_num;
+      if (!data.version && !data.ac_config && matched.ac_config) data.version = matched.ac_config;
+      if (!data.time && !data.f_time && matched.time) data.time = matched.time;
+      if (!data.crew && matched.crew) data.crew = matched.crew;
+      if (!data.galley && matched.galley) data.galley = matched.galley;
+      if (!data.dow && matched.dow) data.dow = matched.dow;
+      if (!data.doi && matched.doi) data.doi = matched.doi;
+      if (!data.max_tow && !data.mtow && matched.mtow) data.max_tow = matched.mtow;
+      if (!data.fuel_block && matched.fuel_block) data.fuel_block = matched.fuel_block;
+      if (!data.taxi_fuel && !data.fuel_taxi && matched.fuel_taxi) data.taxi_fuel = matched.fuel_taxi;
+      if (!data.to_fuel && matched.fuel_block) {
+        data.to_fuel = computeTakeoffFuel(matched.fuel_block, matched.fuel_taxi || '');
+      }
+      if (!data.trip_fuel && !data.fuel_trip && matched.fuel_trip) data.trip_fuel = matched.fuel_trip;
+      if (!data.cargo && matched.cargo) data.cargo = matched.cargo;
+      if (!data.mail && matched.mail) data.mail = matched.mail;
+      return matched;
+    }
+
+    function applyIncomingDataToForm(data, options = {}) {
+      if (!data || typeof data !== 'object') return;
+      const overwriteExisting = Boolean(options.overwriteExisting);
+      window._isRestoringLoadsheet = true;
+      try {
+        window._incomingLoadsheetData = data;
+        window._crewMatrixWarning = '';
+        syncGalleySelectorUI(data.galley || 'D');
+
+        const setInp = (id, val) => {
+          if (val === undefined || val === null || val === '') return;
+          const el = document.getElementById(id);
+          if (el) {
+            el.value = val;
+          }
+        };
+
+        // 4. Заполнение заголовка рейса и названия авиакомпании
+        const rawIncomingFlight = data.flight_full || data.flight || data.f_flight || data.flight_no || data.flight_number || '';
+        const detectedOp = detectLoadsheetOperator(rawIncomingFlight, data.operator || data.airline || '');
+        const formattedFlight = formatFlightWithOperator(rawIncomingFlight, detectedOp);
+        setInp('f_flight', formattedFlight);
+        updateAirlineHeader(detectedOp);
+
+        setInp('f_originator', data.originator || data.f_originator || '');
+        setInp('f_acreg', formatAircraftRegistration(data.acreg || data.ac_num || data.f_acreg || data.tail || ''));
+        let versionVal = resolveLayoutVersionFromModel(data.version || data.f_version || data.ac_config || data.layout || '');
+        setInp('f_version', versionVal);
+        setInp('f_captain', data.captain || data.f_captain);
+
+        let crewRaw = String(data.crew || data.f_crew || '').trim();
+        if (crewRaw) {
+          const cParts = crewRaw.split(/[\/\-\s]+/).filter(Boolean);
+          if (cParts.length >= 2) {
+            crewRaw = `${cParts[0]}/${cParts[1]}`;
+          }
+          setInp('f_crew', crewRaw);
+        }
+        setInp('f_from', data.from || data.f_from || data.dep);
+        setInp('f_to', data.to || data.f_to || data.arr);
+
+        if (data.date || data.f_date || data.flight_date) {
+          let dStr = String(data.date || data.f_date || data.flight_date).trim();
+          if (dStr.includes('-')) {
+            const parts = dStr.split('-');
+            if (parts.length === 3) {
+              dStr = `${parts[2]}.${parts[1]}.${parts[0]}`;
+            }
+          }
+          setInp('f_date', dStr);
+        }
+        setInp('f_time', data.time || data.f_time || data.dep_time || data.departure_time);
+
+        // 5. Заполнение топлива: TAKE-OFF FUEL = Block - Taxi (строго 1 раз)
+        const rawBlockFuel = String(data.fuel_block || '').replace(/\D/g, '');
+        const rawTaxiFuel = String(data.taxi_fuel || data.fuel_taxi || '').replace(/\D/g, '');
+        const explicitToFuel = String(data.to_fuel || data.takeoff_fuel || data.inp_takeoff_fuel || '').replace(/\D/g, '');
+        const toFuelResolved = computeTakeoffFuel(
+          rawBlockFuel,
+          rawTaxiFuel,
+          explicitToFuel || String(data.fuel || '').replace(/\D/g, '')
+        );
+        if (toFuelResolved) setInp('inp_takeoff_fuel', toFuelResolved);
+
+        const tripFuelVal = data.trip_fuel || data.fuel_trip || data.inp_trip_fuel;
+        if (tripFuelVal !== undefined && tripFuelVal !== null && tripFuelVal !== '') {
+          const cleanTripFuel = String(tripFuelVal).replace(/\D/g, '');
+          if (cleanTripFuel) setInp('inp_trip_fuel', cleanTripFuel);
+        }
+
+        // 6. Заполнение весов (DOW, DOI, лимиты)
+        setInp('inp_dow', data.dow || data.inp_dow);
+        setInp('inp_max_zfw', data.max_zfw || data.inp_max_zfw || data.mzfw);
+        setInp('inp_max_tow', data.max_tow || data.inp_max_tow || data.mtow);
+        setInp('inp_max_law', data.max_law || data.inp_max_law || data.mlaw);
+
+        if (data.doi || data.inp_doi) {
+          const cleanDoi = String(data.doi || data.inp_doi).trim();
+          const freeformEl = document.getElementById('inp_balance_freeform');
+          if (freeformEl) {
+            if (overwriteExisting && /^DOI:.*$/m.test(freeformEl.value)) {
+              freeformEl.value = freeformEl.value.replace(/^DOI:.*$/m, 'DOI: ' + cleanDoi);
+            } else if (!freeformEl.value.includes('DOI:')) {
+              freeformEl.value = freeformEl.value ? (freeformEl.value + '\nDOI: ' + cleanDoi) : ('DOI: ' + cleanDoi);
+            }
+          }
+        }
+
+        // 7. Коммерческая загрузка Destination 1
+        const toDest = data.to || data.f_to || data.arr || data.dest_1;
+        setInp('dest_code_1', toDest);
+
+        let rawPaxM = data.pax_m !== undefined ? data.pax_m : data.pax_m_1;
+        let rawPaxF = data.pax_f !== undefined ? data.pax_f : data.pax_f_1;
+        let rawPaxCh = data.pax_ch !== undefined ? data.pax_ch : data.pax_ch_1;
+        let rawPaxInf = data.pax_inf !== undefined ? data.pax_inf : data.pax_inf_1;
+
+        const rawPaxStr = String(data.pax || data.pax_total || '').trim();
+
+        if ((rawPaxCh === undefined || rawPaxCh === '' || rawPaxCh === null) &&
+            (rawPaxInf === undefined || rawPaxInf === '' || rawPaxInf === null)) {
+          if (rawPaxStr.includes('/')) {
+            const pParts = rawPaxStr.split('/');
+            const adt = parseInt(pParts[0], 10) || 0;
+            const chVal = parseInt(pParts[1], 10) || 0;
+            const infVal = pParts.length > 2 ? (parseInt(pParts[2], 10) || 0) : 0;
+            if (chVal > 0) rawPaxCh = chVal;
+            if (infVal > 0) rawPaxInf = infVal;
+            if (!rawPaxM && !rawPaxF && adt > 0) {
+              rawPaxM = adt;
+              rawPaxF = 0;
+            }
+          } else if (data.notes) {
+            const nStr = String(data.notes);
+            const rbMatch = nStr.match(/(\d+)\s*(?:РБ|Рб|рб|CHD|chd|дет)/i);
+            const rmMatch = nStr.match(/(\d+)\s*(?:РМ|Рм|рм|INF|inf|младен|инф)/i);
+            if (rbMatch) rawPaxCh = rbMatch[1];
+            if (rmMatch) rawPaxInf = rmMatch[1];
+          }
+        }
+
+        const numM = parseInt(rawPaxM, 10) || 0;
+        const numF = parseInt(rawPaxF, 10) || 0;
+        const numCh = parseInt(rawPaxCh, 10) || 0;
+        const numInf = parseInt(rawPaxInf, 10) || 0;
+
+        const totalPax = parseInt(rawPaxStr, 10) || 0;
+        let totalAdults = numM + numF;
+        if (totalAdults === 0 && totalPax > 0) {
+          totalAdults = Math.max(0, totalPax - numCh);
+        }
+
+        const hasAnyPaxData = totalAdults > 0 || numCh > 0 || numInf > 0 || rawPaxStr !== '';
+        if (hasAnyPaxData) {
+          setInp('pax_m_1', String(totalAdults));
+          setInp('pax_f_1', '0');
+          setInp('pax_inf_1', String(numInf));
+        }
+        if (numCh > 0) setInp('pax_ch_1', numCh);
+
+        setInp('cabin_bag_1', data.cabin_bag || data.cabin_bag_1 || data.cargo_cabin_bag_1);
+
+        // 8. Отсеки CPT 1..5
+        const cargoTypes = ['b', 'c', 'm', 'tr', 'uld'];
+        const touchedTypes = new Set();
+
+        for (let c = 1; c <= 5; c++) {
+          cargoTypes.forEach(type => {
+            const key = `cpt_${c}_${type}`;
+            const keyDest = `cpt_${c}_${type}_1`;
+            const val = data[key] !== undefined ? data[key] : data[keyDest];
+            if (val !== undefined && val !== null && val !== '') {
+              setInp(keyDest, val);
+              touchedTypes.add(type);
+            } else if (overwriteExisting && data._from_aerobag) {
+              const el = document.getElementById(keyDest);
+              if (el) el.value = '';
+              touchedTypes.add(type);
+            }
+          });
+        }
+
+        if (data.cargo && !touchedTypes.has('c')) {
+          setInp('cpt_4_c_1', data.cargo);
+          touchedTypes.add('c');
+        }
+        if (data.mail && !touchedTypes.has('m')) {
+          setInp('cpt_4_m_1', data.mail);
+          touchedTypes.add('m');
+        }
+
+        if (toDest || hasAnyPaxData || touchedTypes.size > 0) {
+          setInp('rem_pad_c_1', data.pad_c !== undefined ? String(data.pad_c) : '0');
+          setInp('rem_pad_y_1', data.pad_y !== undefined ? String(data.pad_y) : '0');
+        }
+
+        touchedTypes.forEach(type => {
+          if (typeof onCptInput === 'function') {
+            onCptInput(1, type);
+          }
+        });
+        if (typeof onPaxInput === 'function') {
+          onPaxInput(1);
+        }
+      } finally {
+        window._isRestoringLoadsheet = false;
+      }
+
+      // Автономный расчет недостающих DOW, DOI, предельных весов и экипажа из базы центровок флота
+      const curDow = document.getElementById('inp_dow')?.value;
+      const curMaxZfw = document.getElementById('inp_max_zfw')?.value;
+      const curMaxTow = document.getElementById('inp_max_tow')?.value;
+      const curMaxLaw = document.getElementById('inp_max_law')?.value;
+      const curCrewVal = document.getElementById('f_crew')?.value;
+      const curVersionVal = document.getElementById('f_version')?.value;
+      if (!curDow || !data.doi || !curMaxZfw || !curMaxTow || !curMaxLaw || !curCrewVal || !curVersionVal) {
+        lookupAndApplyAircraftWb(false, 'auto');
+      }
+    }
+
+    async function handleRefreshActiveFromSource() {
+      const activeRecord = loadsheetHistory.find(item => item.id === activeLoadsheetHistoryId) || null;
+      const curFlight = document.getElementById('f_flight')?.value || activeRecord?.flight || '';
+      const curDate = document.getElementById('f_date')?.value || activeRecord?.date || '';
+      const curDigits = extractFlightDigitsForKey(curFlight);
+
+      if (!curDigits && !(activeRecord && activeRecord.pending_update)) {
+        alert('Укажите номер рейса на бланке, чтобы обновить его данные из AeroPlan 2.0.');
+        return;
+      }
+
+      const freshPayload = activeRecord && activeRecord.pending_update
+        ? { ...activeRecord.pending_update, _from_aerobag: true }
+        : {
+            flight: curFlight,
+            date: curDate,
+            from: document.getElementById('f_from')?.value || activeRecord?.from || '',
+            to: document.getElementById('f_to')?.value || activeRecord?.to || ''
+          };
+
+      const shiftFlights = await fetchLatestAeroPlanShiftForLoadsheet();
+      let matchedAp = null;
+      if (shiftFlights && curDigits) {
+        const cleanCurDate = (d) => {
+          const iso = normalizeHistoryDateIso(d);
+          if (!iso || !iso.includes('-')) return '';
+          const p = iso.split('-');
+          return `${p[2]}.${p[1]}`;
+        };
+        const targetDm = cleanCurDate(curDate);
+        matchedAp = shiftFlights.find(f => {
+          const fn = extractFlightDigitsForKey(f.flight || f.flight_no || '');
+          if (!fn || fn !== curDigits) return false;
+          const fd = String(f.flight_date || '').trim();
+          if (targetDm && fd && targetDm !== fd.slice(0, 5)) return false;
+          return true;
+        }) || null;
+      }
+
+      if (!matchedAp && !(activeRecord && activeRecord.pending_update)) {
+        alert('Рейс не найден в текущей смене AeroPlan 2.0 и нет новых данных из AeroBag.');
+        return;
+      }
+
+      if (matchedAp) {
+        const apFlightStr = matchedAp.flight || matchedAp.flight_no || '';
+        const apOp = detectLoadsheetOperator(apFlightStr, matchedAp.operator || '');
+        if (apOp) freshPayload.operator = apOp;
+        if (apFlightStr) freshPayload.flight = apFlightStr;
+        if (matchedAp.ac_num) freshPayload.acreg = matchedAp.ac_num;
+        if (matchedAp.ac_config) freshPayload.version = matchedAp.ac_config;
+        if (matchedAp.time) freshPayload.time = matchedAp.time;
+        if (matchedAp.crew) freshPayload.crew = matchedAp.crew;
+        if (matchedAp.galley) freshPayload.galley = matchedAp.galley;
+        if (matchedAp.dow) freshPayload.dow = String(matchedAp.dow);
+        if (matchedAp.doi) freshPayload.doi = String(matchedAp.doi);
+        if (matchedAp.mtow) freshPayload.max_tow = String(matchedAp.mtow);
+        if (matchedAp.fuel_block) {
+          freshPayload.fuel_block = String(matchedAp.fuel_block).replace(/\D/g, '');
+          freshPayload.taxi_fuel = String(matchedAp.fuel_taxi || '').replace(/\D/g, '');
+          freshPayload.to_fuel = computeTakeoffFuel(freshPayload.fuel_block, freshPayload.taxi_fuel);
+        }
+        if (matchedAp.fuel_trip) {
+          freshPayload.trip_fuel = String(matchedAp.fuel_trip).replace(/\D/g, '');
+        }
+        if (matchedAp.pax_m !== undefined && matchedAp.pax_m !== '') freshPayload.pax_m = matchedAp.pax_m;
+        if (matchedAp.pax_f !== undefined && matchedAp.pax_f !== '') freshPayload.pax_f = matchedAp.pax_f;
+        if (matchedAp.pax_ch !== undefined && matchedAp.pax_ch !== '') freshPayload.pax_ch = matchedAp.pax_ch;
+        if (matchedAp.pax_inf !== undefined && matchedAp.pax_inf !== '') freshPayload.pax_inf = matchedAp.pax_inf;
+        if (matchedAp.pax !== undefined && matchedAp.pax !== '') freshPayload.pax = matchedAp.pax;
+        if (matchedAp.cargo !== undefined && matchedAp.cargo !== '') freshPayload.cargo = matchedAp.cargo;
+        if (matchedAp.mail !== undefined && matchedAp.mail !== '') freshPayload.mail = matchedAp.mail;
+      }
+
+      applyIncomingDataToForm(freshPayload, { overwriteExisting: true });
+      if (activeRecord) {
+        activeRecord.pending_update = null;
+        activeRecord.has_manual_edits = false;
+      }
+      calculate();
+      saveActiveLoadsheetToHistory(false);
+
+      const badge = document.getElementById('statusBadge');
+      if (badge && !badge.classList.contains('danger') && !badge.classList.contains('warn')) {
+        badge.className = 'status-badge';
+        badge.textContent = '✔ Бланк обновлён из AeroPlan / AeroBag';
+        setTimeout(() => {
+          calculate();
+        }, 2500);
+      }
+    }
+
     function checkIncomingLoadsheetData() {
+      loadLoadsheetHistoryFromStorage();
+
       let data = {};
 
       // 1. Чтение из localStorage (если передан большой JSON-объект)
@@ -3858,7 +4964,7 @@
         if (stored) {
           const parsed = JSON.parse(stored);
           if (parsed && typeof parsed === 'object') {
-            data = { ...data, ...parsed };
+            data = { ...data, ...parsed, _from_aerobag: true };
           }
           localStorage.removeItem('wb_loadsheet_incoming');
         }
@@ -3886,268 +4992,55 @@
         sessionStorage.setItem('wb_loadsheet_return_url', returnUrl);
       }
 
-      // Если нет входящих данных, выходим
-      if (Object.keys(data).length === 0) {
+      const incomingContentKeys = Object.keys(data).filter(k => k !== 'return_url' && k !== '_from_aerobag');
+      if (incomingContentKeys.length === 0) {
         window._incomingLoadsheetData = null;
+        if (activeLoadsheetHistoryId && activeLoadsheetHistoryId !== '__blank__') {
+          const savedActive = loadsheetHistory.find(item => item.id === activeLoadsheetHistoryId);
+          if (savedActive) {
+            restoreLoadsheetSnapshot(savedActive);
+            return;
+          }
+        }
+        if (!activeLoadsheetHistoryId && loadsheetHistory.length > 0) {
+          activeLoadsheetHistoryId = loadsheetHistory[0].id;
+          persistLoadsheetHistory();
+          restoreLoadsheetSnapshot(loadsheetHistory[0]);
+          return;
+        }
+        renderLoadsheetHistoryBar();
         return;
       }
 
-      window._incomingLoadsheetData = data;
-
-      // 3.1. Дозаполнение отсутствующих реквизитов рейса из активной смены AeroPlan (вкл. код авиакомпании и топливо руления)
+      // 3.1. Дозаполнение отсутствующих реквизитов рейса из активной смены AeroPlan
       try {
-        const incomingFlt = String(data.flight || data.f_flight || data.flight_no || data.flight_number || '').replace(/\D/g, '');
-        const cleanIncomingFlt = incomingFlt ? String(parseInt(incomingFlt, 10)) : '';
-        if (cleanIncomingFlt) {
-          const rawShift = localStorage.getItem('aeroplan_shift_journal_active_flights');
-          if (rawShift) {
-            const shiftFlights = JSON.parse(rawShift);
-            if (Array.isArray(shiftFlights)) {
-              const normDate = (d) => {
-                if (!d) return '';
-                const s = String(d).trim().split('T')[0];
-                if (s.includes('-')) {
-                  const p = s.split('-');
-                  if (p.length === 3 && p[0].length === 4) return `${p[2].padStart(2, '0')}.${p[1].padStart(2, '0')}`;
-                }
-                if (s.includes('.')) {
-                  const p = s.split('.');
-                  if (p.length >= 2) return `${p[0].padStart(2, '0')}.${p[1].padStart(2, '0')}`;
-                }
-                return s;
-              };
-              const targetDateNorm = normDate(data.date || data.f_date || data.flight_date);
-              const matched = shiftFlights.find(f => {
-                const fn = String(f.flight || f.flight_no || '').replace(/\D/g, '');
-                if (!fn || String(parseInt(fn, 10)) !== cleanIncomingFlt) return false;
-                const fd = normDate(f.flight_date);
-                if (targetDateNorm && fd && targetDateNorm !== fd) return false;
-                return true;
-              });
-              if (matched) {
-                const matchedFlightStr = matched.flight || matched.flight_no || '';
-                const matchedOp = detectLoadsheetOperator(matchedFlightStr, matched.operator || '');
-                if (!data.operator && matchedOp) data.operator = matchedOp;
-                if (matchedFlightStr && !detectLoadsheetOperator(data.flight_full || data.flight || '', data.operator || '')) {
-                  data.flight = matchedFlightStr;
-                }
-                if (!data.acreg && !data.ac_num && matched.ac_num) data.acreg = matched.ac_num;
-                if (!data.version && !data.ac_config && matched.ac_config) data.version = matched.ac_config;
-                if (!data.crew && matched.crew) data.crew = matched.crew;
-                if (!data.galley && matched.galley) data.galley = matched.galley;
-                if (!data.dow && matched.dow) data.dow = matched.dow;
-                if (!data.doi && matched.doi) data.doi = matched.doi;
-                if (!data.max_tow && !data.mtow && matched.mtow) data.max_tow = matched.mtow;
-                if (!data.fuel_block && matched.fuel_block) data.fuel_block = matched.fuel_block;
-                if (!data.taxi_fuel && !data.fuel_taxi && matched.fuel_taxi) data.taxi_fuel = matched.fuel_taxi;
-                if (!data.to_fuel && matched.fuel_block) {
-                  const blk = parseInt(String(matched.fuel_block).replace(/\D/g, ''), 10) || 0;
-                  const tx = parseInt(String(matched.fuel_taxi || '').replace(/\D/g, ''), 10) || 0;
-                  if (blk > 0) data.to_fuel = String(Math.max(0, blk - tx));
-                }
-                if (!data.trip_fuel && !data.fuel_trip && matched.fuel_trip) data.trip_fuel = matched.fuel_trip;
-                if (!data.cargo && matched.cargo) data.cargo = matched.cargo;
-                if (!data.mail && matched.mail) data.mail = matched.mail;
-              }
-            }
-          }
+        const rawShift = localStorage.getItem('aeroplan_shift_journal_active_flights');
+        if (rawShift) {
+          const shiftFlights = JSON.parse(rawShift);
+          enrichIncomingPayloadWithAeroPlanFlights(data, shiftFlights);
         }
       } catch (err) {
         console.warn('[Loadsheet] Ошибка сверки с aeroplan_shift_journal_active_flights:', err);
       }
 
-      window._activeLoadsheetGalley = String(data.galley || 'D').toUpperCase().trim() || 'D';
+      const incomingFlightStr = data.flight_full || data.flight || data.f_flight || data.flight_no || data.flight_number || '';
+      const incomingDateStr = data.date || data.f_date || data.flight_date || '';
+      const recordKey = buildLoadsheetRecordKey(incomingFlightStr, incomingDateStr);
+      const existingRecord = loadsheetHistory.find(item => item.id === recordKey);
 
-      // Helper для безопасной установки значений
-      const setInp = (id, val) => {
-        if (val === undefined || val === null || val === '') return;
-        const el = document.getElementById(id);
-        if (el) {
-          el.value = val;
-        }
-      };
-
-      // 4. Заполнение заголовка рейса и названия авиакомпании
-      const rawIncomingFlight = data.flight_full || data.flight || data.f_flight || data.flight_no || data.flight_number || '';
-      const detectedOp = detectLoadsheetOperator(rawIncomingFlight, data.operator || data.airline || '');
-      const formattedFlight = formatFlightWithOperator(rawIncomingFlight, detectedOp);
-      setInp('f_flight', formattedFlight);
-      updateAirlineHeader(detectedOp);
-
-      // Originator должен оставаться пустым, если не передан явно
-      setInp('f_originator', data.originator || data.f_originator || '');
-      setInp('f_acreg', formatAircraftRegistration(data.acreg || data.ac_num || data.f_acreg || data.tail || ''));
-      let versionVal = resolveLayoutVersionFromModel(data.version || data.f_version || data.ac_config || data.layout || '');
-      setInp('f_version', versionVal);
-      setInp('f_captain', data.captain || data.f_captain);
-      let crewRaw = String(data.crew || data.f_crew || '').trim();
-      if (crewRaw) {
-        const cParts = crewRaw.split(/[\/\-\s]+/).filter(Boolean);
-        if (cParts.length >= 2) {
-          crewRaw = `${cParts[0]}/${cParts[1]}`;
-        }
-        setInp('f_crew', crewRaw);
-      }
-      setInp('f_from', data.from || data.f_from || data.dep);
-      setInp('f_to', data.to || data.f_to || data.arr);
-      
-      // Форматирование даты рейса (DD.MM.YYYY или DD.MM)
-      if (data.date || data.f_date || data.flight_date) {
-        let dStr = String(data.date || data.f_date || data.flight_date).trim();
-        if (dStr.includes('-')) {
-          const parts = dStr.split('-');
-          if (parts.length === 3) {
-            dStr = `${parts[2]}.${parts[1]}.${parts[0]}`;
-          }
-        }
-        setInp('f_date', dStr);
-      }
-      setInp('f_time', data.time || data.f_time || data.departure_time);
-
-      // 5. Заполнение топлива: TAKE-OFF FUEL = Block - Taxi
-      const rawBlockFuel = String(data.fuel_block || '').replace(/\D/g, '');
-      const rawTaxiFuel = String(data.taxi_fuel || data.fuel_taxi || '').replace(/\D/g, '');
-      const explicitToFuel = String(data.to_fuel || data.takeoff_fuel || data.inp_takeoff_fuel || '').replace(/\D/g, '');
-      let toFuelResolved = '';
-      if (rawBlockFuel && rawTaxiFuel !== '') {
-        toFuelResolved = String(Math.max(0, (parseInt(rawBlockFuel, 10) || 0) - (parseInt(rawTaxiFuel, 10) || 0)));
-      } else if (explicitToFuel) {
-        toFuelResolved = explicitToFuel;
-      } else {
-        toFuelResolved = rawBlockFuel || String(data.fuel || '').replace(/\D/g, '');
-      }
-      if (toFuelResolved) setInp('inp_takeoff_fuel', toFuelResolved);
-      const tripFuelVal = data.trip_fuel || data.fuel_trip || data.inp_trip_fuel;
-      if (tripFuelVal !== undefined && tripFuelVal !== null && tripFuelVal !== '') {
-        const cleanTripFuel = String(tripFuelVal).replace(/\D/g, '');
-        if (cleanTripFuel) setInp('inp_trip_fuel', cleanTripFuel);
+      if (existingRecord) {
+        // По правилу истории: сохранённый бланк открываем без изменений, а новые данные сохраняем в pending_update для кнопки «Обновить»
+        existingRecord.pending_update = data;
+        activeLoadsheetHistoryId = existingRecord.id;
+        persistLoadsheetHistory();
+        restoreLoadsheetSnapshot(existingRecord);
+        return;
       }
 
-      // 6. Заполнение весов (DOW, DOI, лимиты)
-      setInp('inp_dow', data.dow || data.inp_dow);
-      setInp('inp_max_zfw', data.max_zfw || data.inp_max_zfw || data.mzfw);
-      setInp('inp_max_tow', data.max_tow || data.inp_max_tow || data.mtow);
-      setInp('inp_max_law', data.max_law || data.inp_max_law || data.mlaw);
-
-      if (data.doi || data.inp_doi) {
-        const cleanDoi = String(data.doi || data.inp_doi).trim();
-        const freeformEl = document.getElementById('inp_balance_freeform');
-        if (freeformEl && !freeformEl.value.includes('DOI:')) {
-          freeformEl.value = freeformEl.value ? (freeformEl.value + '\nDOI: ' + cleanDoi) : ('DOI: ' + cleanDoi);
-        }
-      }
-
-      // Автономный расчет DOW, DOI, предельных весов и экипажа из базы центровок флота (при любом известном борте!)
-      const curDow = document.getElementById('inp_dow')?.value;
-      const curMaxZfw = document.getElementById('inp_max_zfw')?.value;
-      const curMaxTow = document.getElementById('inp_max_tow')?.value;
-      const curMaxLaw = document.getElementById('inp_max_law')?.value;
-      const curCrewVal = document.getElementById('f_crew')?.value;
-      const curVersionVal = document.getElementById('f_version')?.value;
-      if (!curDow || !data.doi || !curMaxZfw || !curMaxTow || !curMaxLaw || !curCrewVal || !curVersionVal) {
-        lookupAndApplyAircraftWb(false);
-      }
-
-      // 7. Коммерческая загрузка Destination 1
-      const toDest = data.to || data.f_to || data.arr || data.dest_1;
-      setInp('dest_code_1', toDest);
-
-      // Пассажиры (Взрослые М/Ж, Дети РБ, Младенцы РМ)
-      let rawPaxM = data.pax_m !== undefined ? data.pax_m : data.pax_m_1;
-      let rawPaxF = data.pax_f !== undefined ? data.pax_f : data.pax_f_1;
-      let rawPaxCh = data.pax_ch !== undefined ? data.pax_ch : data.pax_ch_1;
-      let rawPaxInf = data.pax_inf !== undefined ? data.pax_inf : data.pax_inf_1;
-
-      const rawPaxStr = String(data.pax || data.pax_total || '').trim();
-
-      // Интеллектуальный поиск РБ / РМ если они явно не переданы
-      if ((rawPaxCh === undefined || rawPaxCh === '' || rawPaxCh === null) &&
-          (rawPaxInf === undefined || rawPaxInf === '' || rawPaxInf === null)) {
-        if (rawPaxStr.includes('/')) {
-          // Формат ВЗР/РБ/РМ (например "170/5/2")
-          const pParts = rawPaxStr.split('/');
-          const adt = parseInt(pParts[0], 10) || 0;
-          const chVal = parseInt(pParts[1], 10) || 0;
-          const infVal = pParts.length > 2 ? (parseInt(pParts[2], 10) || 0) : 0;
-          if (chVal > 0) rawPaxCh = chVal;
-          if (infVal > 0) rawPaxInf = infVal;
-          if (!rawPaxM && !rawPaxF && adt > 0) {
-            rawPaxM = adt;
-            rawPaxF = 0;
-          }
-        } else if (data.notes) {
-          // Поиск в ремарках (например "5 РБ 2 РМ")
-          const nStr = String(data.notes);
-          const rbMatch = nStr.match(/(\d+)\s*(?:РБ|Рб|рб|CHD|chd|дет)/i);
-          const rmMatch = nStr.match(/(\d+)\s*(?:РМ|Рм|рм|INF|inf|младен|инф)/i);
-          if (rbMatch) rawPaxCh = rbMatch[1];
-          if (rmMatch) rawPaxInf = rmMatch[1];
-        }
-      }
-
-      const numM = parseInt(rawPaxM, 10) || 0;
-      const numF = parseInt(rawPaxF, 10) || 0;
-      const numCh = parseInt(rawPaxCh, 10) || 0;
-      const numInf = parseInt(rawPaxInf, 10) || 0;
-
-      // Всех взрослых записываем в графу M (мужчины), в графе F (женщины) ставим 0
-      const totalPax = parseInt(rawPaxStr, 10) || 0;
-      let totalAdults = numM + numF;
-      if (totalAdults === 0 && totalPax > 0) {
-        totalAdults = Math.max(0, totalPax - numCh);
-      }
-
-      const hasAnyPaxData = totalAdults > 0 || numCh > 0 || numInf > 0 || rawPaxStr !== '';
-      if (hasAnyPaxData) {
-        setInp('pax_m_1', String(totalAdults));
-        setInp('pax_f_1', '0');
-        setInp('pax_inf_1', String(numInf));
-      }
-      if (numCh > 0) setInp('pax_ch_1', numCh);
-
-      setInp('cabin_bag_1', data.cabin_bag || data.cabin_bag_1 || data.cargo_cabin_bag_1);
-
-      // 8. Отсеки CPT 1..5
-      const cargoTypes = ['b', 'c', 'm', 'tr', 'uld'];
-      let touchedTypes = new Set();
-
-      for (let c = 1; c <= 5; c++) {
-        cargoTypes.forEach(type => {
-          const key = `cpt_${c}_${type}`;
-          const keyDest = `cpt_${c}_${type}_1`;
-          const val = data[key] !== undefined ? data[key] : data[keyDest];
-          if (val !== undefined && val !== null && val !== '') {
-            setInp(keyDest, val);
-            touchedTypes.add(type);
-          }
-        });
-      }
-
-      // Если переданы общие значения груза/почты без разбивки по отсекам:
-      if (data.cargo && !touchedTypes.has('c')) {
-        setInp('cpt_4_c_1', data.cargo);
-        touchedTypes.add('c');
-      }
-      if (data.mail && !touchedTypes.has('m')) {
-        setInp('cpt_4_m_1', data.mail);
-        touchedTypes.add('m');
-      }
-
-      // Для активного первого направления проставляем 0 в PAD C и PAD Y (если не заданы явно)
-      if (toDest || hasAnyPaxData || touchedTypes.size > 0) {
-        setInp('rem_pad_c_1', data.pad_c !== undefined ? String(data.pad_c) : '0');
-        setInp('rem_pad_y_1', data.pad_y !== undefined ? String(data.pad_y) : '0');
-      }
-
-      // Пересчитываем строчные суммы в таблице коммерческой загрузки
-      touchedTypes.forEach(type => {
-        if (typeof onCptInput === 'function') {
-          onCptInput(1, type);
-        }
-      });
-      if (typeof onPaxInput === 'function') {
-        onPaxInput(1);
-      }
+      activeLoadsheetHistoryId = recordKey;
+      applyIncomingDataToForm(data);
+      calculate();
+      saveActiveLoadsheetToHistory(false);
     }
 
     window.addEventListener('DOMContentLoaded', () => {
@@ -4163,7 +5056,7 @@
         flightEl.addEventListener('input', () => updateAirlineHeader());
         flightEl.addEventListener('change', () => {
           updateAirlineHeader();
-          lookupAndApplyAircraftWb(true);
+          lookupAndApplyAircraftWb(true, 'flight');
         });
       }
       const acregEl = document.getElementById('f_acreg');
@@ -4173,13 +5066,39 @@
         });
         acregEl.addEventListener('change', () => {
           acregEl.value = formatAircraftRegistration(acregEl.value);
-          lookupAndApplyAircraftWb(true);
+          lookupAndApplyAircraftWb(true, 'acreg');
         });
       }
       const crewEl = document.getElementById('f_crew');
       if (crewEl) {
-        crewEl.addEventListener('change', () => lookupAndApplyAircraftWb(true));
+        crewEl.addEventListener('change', () => lookupAndApplyAircraftWb(true, 'crew'));
       }
+
+      // Автосохранение ручных правок на бланке в активную запись истории LoadSheet
+      const sheetWrapperEl = document.querySelector('.sheet-wrapper');
+      if (sheetWrapperEl) {
+        const scheduleHistorySave = () => {
+          if (window._isRestoringLoadsheet) return;
+          if (_lsSaveDebounceTimer) clearTimeout(_lsSaveDebounceTimer);
+          _lsSaveDebounceTimer = setTimeout(() => {
+            _lsSaveDebounceTimer = null;
+            saveActiveLoadsheetToHistory(true);
+          }, 250);
+        };
+        sheetWrapperEl.addEventListener('input', (e) => {
+          if (e.target && (e.target.classList?.contains('lmc-sub-input') || e.target.id?.startsWith('lmc_'))) {
+            if (e.target.id === 'lmc_zfw_inp1' || e.target.id === 'lmc_tow_inp1' || e.target.id === 'lmc_law_inp1') {
+              e.target.dataset.manual = '1';
+            }
+          }
+          scheduleHistorySave();
+        });
+        sheetWrapperEl.addEventListener('change', scheduleHistorySave);
+      }
+
+      window.addEventListener('beforeunload', () => {
+        saveActiveLoadsheetToHistory(false);
+      });
 
       document.addEventListener('blur', (e) => {
         if (e.target && e.target.classList && e.target.classList.contains('digit-overlay-input')) {

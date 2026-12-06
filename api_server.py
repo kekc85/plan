@@ -1129,7 +1129,8 @@ def update_fleet_wb_api(req: dict = Body(...), admin: dict = Depends(require_adm
     target_files = [
         os.path.join(os.path.dirname(__file__), "web_app", "src", "data", "fleet_wb.json"),
         os.path.join(os.path.dirname(__file__), "web_app", "public", "data", "fleet_wb.json"),
-        os.path.join(os.path.dirname(__file__), "loadsheet", "fleet_wb.json")
+        os.path.join(os.path.dirname(__file__), "loadsheet", "fleet_wb.json"),
+        os.path.join(os.path.dirname(__file__), "aerobag", "fleet_wb.json")
     ]
     for fp in target_files:
         if os.path.exists(fp):
@@ -1277,7 +1278,8 @@ def update_fleet_wb_config(req: UpdateFleetWbRequest, user: dict = Depends(requi
     json_paths = [
         os.path.join(base_dir, "web_app", "src", "data", "fleet_wb.json"),
         os.path.join(base_dir, "web_app", "public", "data", "fleet_wb.json"),
-        os.path.join(base_dir, "loadsheet", "fleet_wb.json")
+        os.path.join(base_dir, "loadsheet", "fleet_wb.json"),
+        os.path.join(base_dir, "aerobag", "fleet_wb.json")
     ]
     
     primary_path = json_paths[0]

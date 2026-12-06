@@ -10,9 +10,53 @@
  *  - Рейсы EO / KAR / Ikar     -> матрица WBR EO
  */
 
-import fleetWbData from '../data/fleet_wb.json' with { type: 'json' };
+import bundledFleetWbData from '../data/fleet_wb.json' with { type: 'json' };
+
+// Живой справочник флота: стартует с бандла, а при наличии свежего файла на сервере обновляется без пересборки
+let fleetWbData = bundledFleetWbData;
 
 export { fleetWbData };
+
+/**
+ * Возвращает актуальный объект справочника флота W&B
+ */
+export function getFleetWbData() {
+  return fleetWbData;
+}
+
+/**
+ * Обновляет активный справочник флота в памяти приложения
+ * @param {Object} newData
+ */
+export function setFleetWbData(newData) {
+  if (newData && typeof newData === 'object' && Object.keys(newData).length > 0) {
+    fleetWbData = newData;
+  }
+}
+
+/**
+ * Подгружает свежий fleet_wb.json с сервера (минуя кэш браузера)
+ * @returns {Promise<boolean>}
+ */
+export async function refreshFleetWbFromServer() {
+  try {
+    const base = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL)
+      ? import.meta.env.BASE_URL
+      : '/';
+    const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+    const url = `${normalizedBase}data/fleet_wb.json?t=${Date.now()}`;
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (data && typeof data === 'object' && !Array.isArray(data) && Object.keys(data).length > 0) {
+      fleetWbData = data;
+      return true;
+    }
+  } catch (err) {
+    console.warn('[AeroPlan W&B] Не удалось обновить fleet_wb.json с сервера, используется встроенный:', err?.message || err);
+  }
+  return false;
+}
 
 /**
  * Извлечение чистого номера борта (5 цифр без префикса RA- и пробелов)

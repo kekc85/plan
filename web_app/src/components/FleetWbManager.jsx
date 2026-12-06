@@ -7,7 +7,7 @@ import {
   ArrowRightLeft, Check, AlertTriangle
 } from 'lucide-react';
 import { adminGetFleetWb, adminUpdateFleetWb, adminUploadFleetWbr } from '../utils/api';
-import { fleetWbData as defaultFleetWb } from '../utils/fleetWbLookup';
+import { fleetWbData as defaultFleetWb, setFleetWbData } from '../utils/fleetWbLookup';
 
 export default function FleetWbManager() {
   // База данных флота W&B (по умолчанию бандлированный JSON)
@@ -62,6 +62,7 @@ export default function FleetWbManager() {
       const res = await adminGetFleetWb();
       if (res && res.fleet && Object.keys(res.fleet).length > 0) {
         setFleet(res.fleet);
+        setFleetWbData(res.fleet);
       }
     } catch (err) {
       console.warn('Используется локальная база флота fleet_wb:', err.message);
@@ -198,7 +199,9 @@ export default function FleetWbManager() {
       };
 
       // Локальное обновление
-      setFleet(prev => ({ ...prev, [selectedKey]: updatedAircraft }));
+      const nextFleet = { ...fleet, [selectedKey]: updatedAircraft };
+      setFleet(nextFleet);
+      setFleetWbData(nextFleet);
 
       // Серверное обновление
       await adminUpdateFleetWb(selectedKey, updatedAircraft);
@@ -275,6 +278,7 @@ export default function FleetWbManager() {
     try {
       const updatedFleet = { ...fleet, [key]: data };
       setFleet(updatedFleet);
+      setFleetWbData(updatedFleet);
       setSelectedKey(key);
 
       await adminUpdateFleetWb(key, data);
@@ -388,6 +392,7 @@ export default function FleetWbManager() {
 
       const updatedFleet = { ...fleet, [selectedKey]: updatedAircraft };
       setFleet(updatedFleet);
+      setFleetWbData(updatedFleet);
 
       await adminUpdateFleetWb(selectedKey, updatedAircraft);
 

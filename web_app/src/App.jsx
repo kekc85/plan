@@ -53,6 +53,7 @@ import {
   countUnreadChanges,
   getSafeUnreadChanges
 } from './utils/deltaSync';
+import { refreshFleetWbFromServer } from './utils/fleetWbLookup';
 import { Bell, CheckCircle2, X, Volume2, MessageSquare } from 'lucide-react';
 
 const STORAGE_KEY = 'aeroplan_shift_journal_active';
@@ -418,6 +419,9 @@ export default function App() {
       .catch((err) => {
         console.warn('Departure airports fetch note:', err.message);
       });
+
+    // Подгружаем актуальную копию справочника весов флота с сервера
+    refreshFleetWbFromServer();
   }, []);
 
   // Проверка сессии пользователя и слушатель события истечения сессии

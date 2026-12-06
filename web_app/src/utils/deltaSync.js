@@ -636,12 +636,12 @@ export function smartMergeWithDelta(currentFlights = [], incomingFlights = [], o
       }
     }
 
-    // Авто-определение DOW и DOI из официальных W&B матриц флота
-    if (!old.dow_manual && (!merged.dow || !merged.doi || changes.ac_num || changes.crew)) {
+    // Авто-определение DOW и DOI из официальных W&B матриц флота (раздельно бережём ручные правки)
+    if ((!old.dow_manual || !old.doi_manual) && (!merged.dow || !merged.doi || changes.ac_num || changes.crew)) {
       const wb = lookupFleetWb(merged);
       if (wb && wb.success) {
-        merged.dow = String(wb.dow);
-        merged.doi = String(wb.doi);
+        if (!old.dow_manual) merged.dow = String(wb.dow);
+        if (!old.doi_manual) merged.doi = String(wb.doi);
       }
     }
 

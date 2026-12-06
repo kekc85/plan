@@ -4503,7 +4503,11 @@ if (strpos($route, '/admin/fleet_wb') === 0) {
         __DIR__ . '/../../data/fleet_wb.json',
         dirname(__DIR__) . '/data/fleet_wb.json',
         __DIR__ . '/../data/fleet_wb.json',
-        __DIR__ . '/fleet_wb.json'
+        __DIR__ . '/fleet_wb.json',
+        dirname(__DIR__, 2) . '/loadsheet/fleet_wb.json',
+        dirname(__DIR__, 2) . '/loadsheet_test/fleet_wb.json',
+        dirname(__DIR__, 2) . '/aerobag-test/fleet_wb.json',
+        dirname(__DIR__, 2) . '/aerobag/fleet_wb.json'
     ];
     $activeFleetFile = null;
     foreach ($fleetFilePaths as $fp) {
