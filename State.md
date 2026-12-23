@@ -680,3 +680,4 @@
 - 2026-12-23 (`main`):
   * Исправлен двойной запрос логина/пароля при входе в AeroPlan (`web_app/src/utils/api.js`, `web_app/src/App.jsx`): добавлена проверка срока JWT `isJwtTokenValid` в `getStoredUser()`, сброс `isLoginModalOpen` при `handleAuthExpired` / `authGetMe().catch()` / `handleLoginSuccess` / `handleLogout`, проверка `currentUserRef.current` в `triggerAutoSync`, `onClose` в полноэкранном `LoginModal`.
   * Синхронизирован актуальный `loadsheet/index.html` из `plan_2` (с форматом `Version` по стандарту IATA `Y189` / `C7Y358` без `C0`), чтобы деплой `main` не откатывал боевой `/loadsheet/`.
+  * Синхронизирован `loadsheet/index.html` из `plan_2`: в блоке `BALANCE` метки `ZF -`, `TO -` и строка `STAB -` (`id="inp_balance_stab"`) перед `DOI`.

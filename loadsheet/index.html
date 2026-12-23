@@ -1328,6 +1328,7 @@
     textarea.balance-freeform {
       width: 100%;
       height: 100%;
+      min-height: 0;
       border: none;
       outline: none;
       resize: none;
@@ -2696,14 +2697,18 @@
           <div class="balance-open-row">
             <div class="balance-open-col border-r-thick">
               <div class="balance-item-row">
-                <span class="balance-item-lbl">ZFW -</span>
+                <span class="balance-item-lbl">ZF -</span>
                 <input type="text" class="balance-item-input" id="inp_balance_zfw">
               </div>
               <div class="balance-item-row">
-                <span class="balance-item-lbl">TOW -</span>
+                <span class="balance-item-lbl">TO -</span>
                 <input type="text" class="balance-item-input" id="inp_balance_tow">
               </div>
-              <textarea class="balance-freeform" id="inp_balance_freeform" placeholder="" style="flex: 1;"></textarea>
+              <div class="balance-item-row">
+                <span class="balance-item-lbl">STAB -</span>
+                <input type="text" class="balance-item-input" id="inp_balance_stab">
+              </div>
+              <textarea class="balance-freeform" id="inp_balance_freeform" placeholder="" style="flex: 1; min-height: 0;"></textarea>
             </div>
             <div class="balance-open-col">
               <textarea class="balance-freeform" id="inp_seating_freeform" placeholder=""></textarea>
