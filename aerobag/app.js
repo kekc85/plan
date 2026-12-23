@@ -4047,7 +4047,13 @@ async function openWbLoadsheet() {
     const selectedTail = (document.getElementById('select-aircraft-tail')?.value || matchedAeroPlanFlight?.ac_num || activePred?.ac_num || activePred?.aircraft_tail || currentIncomingFlightData.ac_num || '').trim();
     const currentModel = (document.getElementById('aircraft-model-badge')?.textContent || activePred?.aircraft_model || 'B737-800').trim();
 
-    // Определение компоновки салона (Version в LoadSheet): например Y215, Y189, Y220
+    // Определение компоновки салона (Version в LoadSheet): стандарт IATA (Y189, C7Y358 без C0)
+    const TAIL_TO_LAYOUT_MAP = {
+        '73328': 'Y361',
+        '73847': 'Y540',
+        '73342': 'Y486',
+        '73270': 'Y365'
+    };
     const MODEL_TO_LAYOUT_MAP = {
         'B737-900': 'Y215',
         'B739': 'Y215',
@@ -4074,10 +4080,47 @@ async function openWbLoadsheet() {
         '773': 'Y486'
     };
 
-    let cabinVersion = activePred?.ac_config || currentIncomingFlightData.ac_config || matchedAeroPlanFlight?.ac_config || '';
-    if (!cabinVersion || MODEL_TO_LAYOUT_MAP[cabinVersion.toUpperCase()]) {
-        cabinVersion = MODEL_TO_LAYOUT_MAP[cabinVersion.toUpperCase()] || MODEL_TO_LAYOUT_MAP[currentModel] || 'Y189';
-    }
+    const formatCabinVersionForLoadsheet = (rawVersion, modelName, rawTail) => {
+        const cleanTail = String(rawTail || '').toUpperCase().replace(/^(RA|РА)[-\s]?/i, '').replace(/\D/g, '').trim();
+        const tailFallback = TAIL_TO_LAYOUT_MAP[cleanTail] || MODEL_TO_LAYOUT_MAP[String(modelName || '').toUpperCase().trim()] || 'Y189';
+        const str = String(rawVersion || '').trim();
+        if (!str) return tailFallback;
+
+        const upper = str.toUpperCase().replace(/\u0421/g, 'C').replace(/\u0423/g, 'Y').trim();
+        const compact = upper.replace(/\s+/g, '');
+
+        if (MODEL_TO_LAYOUT_MAP[compact]) return TAIL_TO_LAYOUT_MAP[cleanTail] || MODEL_TO_LAYOUT_MAP[compact];
+
+        const formatPair = (cVal, yVal) => {
+            const c = parseInt(cVal, 10) || 0;
+            const y = parseInt(yVal, 10) || 0;
+            if (c > 0 && y > 0) return `C${c}Y${y}`;
+            if (c === 0 && y > 0) return `Y${y}`;
+            if (c > 0 && y === 0) return `C${c}`;
+            return tailFallback;
+        };
+
+        let m = compact.match(/^C(\d+)[\/\-]?Y(\d+)$/) || compact.match(/^(\d+)C[\/\-]?(\d+)Y$/);
+        if (m) return formatPair(m[1], m[2]);
+
+        m = compact.match(/^Y(\d+)$/) || compact.match(/^(\d+)Y$/);
+        if (m) return (parseInt(m[1], 10) || 0) > 0 ? `Y${parseInt(m[1], 10)}` : tailFallback;
+
+        m = compact.match(/^C(\d+)$/) || compact.match(/^(\d+)C$/);
+        if (m) return (parseInt(m[1], 10) || 0) > 0 ? `C${parseInt(m[1], 10)}` : tailFallback;
+
+        m = compact.match(/^(\d+)[\/\-](\d+)$/);
+        if (m) return formatPair(m[1], m[2]);
+
+        if (/^\d+$/.test(compact)) {
+            const n = parseInt(compact, 10) || 0;
+            return n > 0 ? `Y${n}` : tailFallback;
+        }
+        return upper;
+    };
+
+    const rawCabinVersion = activePred?.ac_config || currentIncomingFlightData.ac_config || matchedAeroPlanFlight?.ac_config || '';
+    let cabinVersion = formatCabinVersionForLoadsheet(rawCabinVersion, currentModel, selectedTail);
 
     // 3. Агрегация весов багажа по отсекам CPT 1..5
     const cptWeights = {

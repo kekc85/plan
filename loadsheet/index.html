@@ -3920,6 +3920,13 @@
       window.location.href = `${baseAeroBagUrl}?${params.toString()}`;
     }
 
+    const TAIL_TO_LAYOUT_MAP = {
+      '73328': 'Y361', // A330-200 RA-73328 (WBR rev 4.0: 361Y)
+      '73847': 'Y540', // B777-300ER RA-73847 (WBR rev 11: 540Y)
+      '73342': 'Y486', // B777-300ER RA-73342 (WBR rev 08: 486Y)
+      '73270': 'Y365'  // A330-200 RA-73270 (базовая 365Y, двухклассная 7/358 -> C7Y358)
+    };
+
     const MODEL_TO_LAYOUT_MAP = {
       'A321-NEO': 'Y218',
       'A321NEO': 'Y218',
@@ -3965,17 +3972,70 @@
       '773': 'Y486'
     };
 
-    function resolveLayoutVersionFromModel(rawVersion) {
+    function formatCabinClassPair(businessCount, economyCount, tailFallback = '') {
+      const c = parseInt(businessCount, 10) || 0;
+      const y = parseInt(economyCount, 10) || 0;
+      if (c > 0 && y > 0) return `C${c}Y${y}`;
+      if (c === 0 && y > 0) return `Y${y}`;
+      if (c > 0 && y === 0) return `C${c}`;
+      return tailFallback || '';
+    }
+
+    function resolveLayoutVersionFromModel(rawVersion, rawTail = '') {
+      const cleanTail = String(rawTail || '')
+        .toUpperCase()
+        .replace(/^(RA|РА)[-\s]?/i, '')
+        .replace(/\D/g, '')
+        .trim();
+      const tailFallback = TAIL_TO_LAYOUT_MAP[cleanTail] || '';
+
       const str = String(rawVersion || '').trim();
-      if (!str) return '';
-      const normV = str.toUpperCase().replace(/\s+/g, '');
+      if (!str) return tailFallback;
+
+      // Приводим кириллические двойники С/У к латинице C/Y
+      const upper = str.toUpperCase().replace(/\u0421/g, 'C').replace(/\u0423/g, 'Y').trim();
+      const compact = upper.replace(/\s+/g, '');
+
+      // 1. Название или код модели ВС из MODEL_TO_LAYOUT_MAP
       for (const [k, v] of Object.entries(MODEL_TO_LAYOUT_MAP)) {
         const normK = k.toUpperCase().replace(/\s+/g, '');
-        if (normV === normK || normV.includes(normK)) {
-          return v;
+        const hasLetterOrDash = /[A-Z\-]/.test(normK);
+        if (compact === normK || (hasLetterOrDash && compact.includes(normK))) {
+          return tailFallback || v;
         }
       }
-      return str;
+
+      // 2. Уже содержит буквы классов C и/или Y
+      let m = compact.match(/^C(\d+)[\/\-]?Y(\d+)$/);
+      if (m) return formatCabinClassPair(m[1], m[2], tailFallback);
+
+      m = compact.match(/^(\d+)C[\/\-]?(\d+)Y$/);
+      if (m) return formatCabinClassPair(m[1], m[2], tailFallback);
+
+      m = compact.match(/^Y(\d+)$/) || compact.match(/^(\d+)Y$/);
+      if (m) {
+        const y = parseInt(m[1], 10) || 0;
+        return y > 0 ? `Y${y}` : tailFallback;
+      }
+
+      m = compact.match(/^C(\d+)$/) || compact.match(/^(\d+)C$/);
+      if (m) {
+        const c = parseInt(m[1], 10) || 0;
+        return c > 0 ? `C${c}` : tailFallback;
+      }
+
+      // 3. Два числа через слэш или дефис из AviaBit / ручного ввода (например 7/358 -> C7Y358, 0/189 -> Y189)
+      m = compact.match(/^(\d+)[\/\-](\d+)$/);
+      if (m) return formatCabinClassPair(m[1], m[2], tailFallback);
+
+      // 4. Одно чистое число мест из AviaBit (например 189 -> Y189, 0 -> фолбэк по борту или пусто)
+      if (/^\d+$/.test(compact)) {
+        const n = parseInt(compact, 10) || 0;
+        if (n <= 0) return tailFallback;
+        return `Y${n}`;
+      }
+
+      return upper;
     }
 
     function resolveDefaultCrewForLoadsheet(cfg, rawCrew) {
@@ -4164,9 +4224,18 @@
             setFieldIfNeeded('inp_max_law', cfg.max_weights.mlaw, overwriteLimits);
           }
 
-          // 2. Компоновка салона (Version), если не задана или при смене борта
+          // 2. Компоновка салона (Version): нормализация существующего числа или автоподбор по модели/борту
+          const verEl = document.getElementById('f_version');
+          const resolvedTail = cfg.tail || curTail;
+          if (verEl && verEl.value && !overwriteLimits) {
+            const normalizedCurVer = resolveLayoutVersionFromModel(verEl.value, resolvedTail);
+            if (normalizedCurVer && normalizedCurVer !== verEl.value) {
+              verEl.value = normalizedCurVer;
+              needRecalc = true;
+            }
+          }
           if (cfg.model) {
-            const layoutVer = resolveLayoutVersionFromModel(cfg.model);
+            const layoutVer = resolveLayoutVersionFromModel(cfg.model, resolvedTail);
             if (layoutVer) {
               setFieldIfNeeded('f_version', layoutVer, overwriteLimits);
             }
@@ -4399,6 +4468,13 @@
         }
 
         updateAirlineHeader(record.operator || '');
+
+        // Автоматическая нормализация сохранённого в истории поля Version (например 189 -> Y189, 7/358 -> C7Y358)
+        const restoredVerEl = document.getElementById('f_version');
+        if (restoredVerEl && restoredVerEl.value) {
+          const normalizedVer = resolveLayoutVersionFromModel(restoredVerEl.value, record.acreg || fields.f_acreg || '');
+          if (normalizedVer) restoredVerEl.value = normalizedVer;
+        }
 
         for (let d = 1; d <= NUM_DEST_BLOCKS; d++) {
           ['tr', 'b', 'c', 'm', 'uld'].forEach(type => {
@@ -4742,7 +4818,8 @@
 
         setInp('f_originator', data.originator || data.f_originator || '');
         setInp('f_acreg', formatAircraftRegistration(data.acreg || data.ac_num || data.f_acreg || data.tail || ''));
-        let versionVal = resolveLayoutVersionFromModel(data.version || data.f_version || data.ac_config || data.layout || '');
+        const incomingTail = data.acreg || data.ac_num || data.f_acreg || data.tail || '';
+        let versionVal = resolveLayoutVersionFromModel(data.version || data.f_version || data.ac_config || data.layout || '', incomingTail);
         setInp('f_version', versionVal);
         setInp('f_captain', data.captain || data.f_captain);
 
@@ -5127,6 +5204,23 @@
       const crewEl = document.getElementById('f_crew');
       if (crewEl) {
         crewEl.addEventListener('change', () => lookupAndApplyAircraftWb(true, 'crew'));
+      }
+      const versionEl = document.getElementById('f_version');
+      if (versionEl) {
+        const formatVersionInput = () => {
+          const formatted = resolveLayoutVersionFromModel(
+            versionEl.value,
+            document.getElementById('f_acreg')?.value || ''
+          );
+          if (formatted && formatted !== versionEl.value) {
+            versionEl.value = formatted;
+          }
+        };
+        versionEl.addEventListener('blur', formatVersionInput);
+        versionEl.addEventListener('change', () => {
+          formatVersionInput();
+          saveActiveLoadsheetToHistory(true);
+        });
       }
 
       // Автосохранение ручных правок на бланке в активную запись истории LoadSheet

@@ -682,3 +682,6 @@
   * Внедрен интерактивный режим ручного редактирования центровочных матриц WBR DOW/DOI во FleetWbManager (showFullMatrixModal):
     - Добавлена кнопка «Редактировать таблицу» с возможностью прямого изменения ревизии, даты, базового веса/индекса и всех ячеек DOW (кг) и DOI;
     - Добавлена кнопка «Сохранить изменения» с валидацией, приведением типов и сохранением в реестр флота через /admin/fleet_wb/update.
+- 2026-12-23 (план `plan_2`):
+  * Исправлен двойной запрос логина/пароля при входе в AeroPlan 2 (`web_app/src/utils/api.js`, `web_app/src/App.jsx`): добавлена проверка срока JWT `isJwtTokenValid` в `getStoredUser()`, убрано выставление `isLoginModalOpen = true` в `handleAuthExpired`, добавлен сброс `isLoginModalOpen` в `authGetMe().catch()` / `handleLoginSuccess` / `handleLogout`, добавлена проверка `currentUserRef.current` в `triggerAutoSync` и `onClose` в полноэкранном `LoginModal`.
+  * Loadsheet и AeroBag (`loadsheet/index.html`, `aerobag/app.js`): внедрено форматирование поля `Version` по стандарту IATA (`Y189`, `C7Y358` без `C0`, учет кириллических `С`/`У`, автоподбор `TAIL_TO_LAYOUT_MAP` для `73328->Y361`, `73847->Y540`, `73342->Y486`, `73270->Y365`), автонормализация при восстановлении истории и при `blur`/`change` на `#f_version`.
