@@ -114,11 +114,34 @@ export function authLogout() {
   localStorage.removeItem('aeroplan_user');
 }
 
+export function isJwtTokenValid(token) {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (!payload || typeof payload.exp !== 'number') return false;
+    return payload.exp * 1000 > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 export function getStoredUser() {
   try {
+    const token = localStorage.getItem('aeroplan_token');
     const raw = localStorage.getItem('aeroplan_user');
-    return raw ? JSON.parse(raw) : null;
+    if (!token || !raw || !isJwtTokenValid(token)) {
+      localStorage.removeItem('aeroplan_token');
+      localStorage.removeItem('aeroplan_user');
+      return null;
+    }
+    return JSON.parse(raw);
   } catch {
+    localStorage.removeItem('aeroplan_token');
+    localStorage.removeItem('aeroplan_user');
     return null;
   }
 }

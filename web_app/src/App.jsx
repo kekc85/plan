@@ -201,6 +201,8 @@ export default function App() {
   });
 
   const [currentUser, setCurrentUser] = useState(() => getStoredUser());
+  const currentUserRef = React.useRef(currentUser);
+  currentUserRef.current = currentUser;
   const [lastSaved, setLastSaved] = useState('');
 
   // Глобальный режим времени: 'MSK' (UTC+3) или 'UTC' (ZULU)
@@ -431,13 +433,14 @@ export default function App() {
         })
         .catch(() => {
           authLogout();
+          setIsLoginModalOpen(false);
           setCurrentUser(null);
         });
     }
 
     const handleAuthExpired = () => {
+      setIsLoginModalOpen(false);
       setCurrentUser(null);
-      setIsLoginModalOpen(true);
     };
     window.addEventListener('aeroplan_auth_expired', handleAuthExpired);
     return () => window.removeEventListener('aeroplan_auth_expired', handleAuthExpired);
@@ -901,7 +904,7 @@ export default function App() {
 
   // Фоновая умная сверка с AviaBit (Smart Delta Polling)
   const triggerAutoSync = React.useCallback(async (isManual = false) => {
-    if (isSyncing || !isInitialServerSyncCompletedRef.current) return;
+    if (!currentUserRef.current || isSyncing || !isInitialServerSyncCompletedRef.current) return;
     setIsSyncing(true);
 
     try {
@@ -1230,6 +1233,7 @@ export default function App() {
 
   // Вход пользователя
   const handleLoginSuccess = (user) => {
+    setIsLoginModalOpen(false);
     setCurrentUser(user);
     if (user.full_name) {
       setShiftInfo(prev => ({
@@ -1242,6 +1246,7 @@ export default function App() {
   // Выход пользователя
   const handleLogout = () => {
     authLogout();
+    setIsLoginModalOpen(false);
     setCurrentUser(null);
   };
 
@@ -1290,7 +1295,7 @@ export default function App() {
         <LoginModal
           isOpen={true}
           isFullScreen={true}
-          onClose={() => {}}
+          onClose={() => setIsLoginModalOpen(false)}
           onLoginSuccess={handleLoginSuccess}
         />
       </div>
