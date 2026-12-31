@@ -383,8 +383,15 @@ export function areDatesAdjacentOrWithinShift(d1, d2) {
   const [day1, month1] = p1;
   const [day2, month2] = p2;
   const curYear = new Date().getFullYear();
-  const dt1 = new Date(curYear, month1 - 1, day1);
-  const dt2 = new Date(curYear, month2 - 1, day2);
+  let y1 = curYear;
+  let y2 = curYear;
+  if (month1 === 12 && month2 === 1) {
+    y2 = curYear + 1;
+  } else if (month1 === 1 && month2 === 12) {
+    y1 = curYear + 1;
+  }
+  const dt1 = new Date(y1, month1 - 1, day1);
+  const dt2 = new Date(y2, month2 - 1, day2);
   const diffDays = Math.abs(Math.round((dt2.getTime() - dt1.getTime()) / (1000 * 60 * 60 * 24)));
   return diffDays <= 2;
 }

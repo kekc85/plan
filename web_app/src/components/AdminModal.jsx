@@ -31,6 +31,7 @@ import {
   adminGetAviabitSettings,
   adminUpdateAviabitSettings,
   adminTestAviabit,
+  adminTestAviabitRelay,
   adminResetAviabitSession,
   adminConfirmAviabit2FA
 } from '../utils/api';
@@ -115,6 +116,13 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
   const [avbLoading, setAvbLoading] = useState(false);
   const [avbSaving, setAvbSaving] = useState(false);
   const [avbResetting, setAvbResetting] = useState(false);
+
+  // Состояние: Российский облачный шлюз (Yandex Cloud Relay)
+  const [avbRelayUrl, setAvbRelayUrl] = useState('');
+  const [avbRelaySecret, setAvbRelaySecret] = useState('');
+  const [showAvbRelaySecret, setShowAvbRelaySecret] = useState(false);
+  const [avbRelayTesting, setAvbRelayTesting] = useState(false);
+  const [avbRelayTestResult, setAvbRelayTestResult] = useState(null);
 
   // Состояние: Посменные архивы
   const [archives, setArchives] = useState([]);
@@ -277,6 +285,9 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
         setAvbIkPassword(res.password_ik || res.password || '');
         setAvbUrlIkar(res.url_ikar || 'https://aviabit.ikar.aero');
         setAvbHasIkSession(Boolean(res.has_ikar_session));
+
+        setAvbRelayUrl(res.relay_url || '');
+        setAvbRelaySecret(res.relay_secret || '');
       }
     } catch (err) {
       setErrorMsg(err.message || 'Не удалось загрузить настройки AviaBit');
@@ -291,20 +302,50 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
     setErrorMsg('');
     setSuccessMsg('');
     try {
-      await adminUpdateAviabitSettings({
+      const res = await adminUpdateAviabitSettings({
         username_nw: avbNwUsername.trim(),
         password_nw: avbNwPassword,
         url_nordwind: avbUrlNordwind.trim(),
         username_ik: avbIkUsername.trim(),
         password_ik: avbIkPassword,
-        url_ikar: avbUrlIkar.trim()
+        url_ikar: avbUrlIkar.trim(),
+        relay_url: avbRelayUrl.trim(),
+        relay_secret: avbRelaySecret.trim()
       });
-      setSuccessMsg('Учётные записи AviaBit успешно сохранены. Кэш сессий обновлен.');
+      setSuccessMsg(res?.message || 'Настройки шлюза AviaBit успешно сохранены.');
       await refreshSessionBadgesOnly();
     } catch (err) {
       setErrorMsg(err.message || 'Ошибка сохранения настроек AviaBit');
     } finally {
       setAvbSaving(false);
+    }
+  };
+
+  const handleTestRelay = async () => {
+    if (!avbRelayUrl.trim()) {
+      setErrorMsg('Укажите URL облачной функции Yandex Cloud для проверки шлюза');
+      return;
+    }
+    setAvbRelayTesting(true);
+    setAvbRelayTestResult(null);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await adminTestAviabitRelay({
+        relay_url: avbRelayUrl.trim(),
+        relay_secret: avbRelaySecret.trim()
+      });
+      setAvbRelayTestResult(res);
+      if (res?.ok) {
+        setSuccessMsg(res.message || 'Российский облачный шлюз доступен!');
+      } else {
+        setErrorMsg(res?.message || 'Не удалось подключиться к облачному шлюзу');
+      }
+    } catch (err) {
+      setAvbRelayTestResult({ ok: false, message: err.message || 'Ошибка проверки шлюза' });
+      setErrorMsg(err.message || 'Ошибка проверки шлюза');
+    } finally {
+      setAvbRelayTesting(false);
     }
   };
 
@@ -321,7 +362,9 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
         airline: 'nordwind',
         username_nw: avbNwUsername.trim(),
         password_nw: avbNwPassword,
-        url_nordwind: avbUrlNordwind.trim()
+        url_nordwind: avbUrlNordwind.trim(),
+        relay_url: avbRelayUrl.trim(),
+        relay_secret: avbRelaySecret.trim()
       });
       const nw = res?.nordwind || res;
       setAvbNwTestResult(nw);
@@ -356,7 +399,9 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
         airline: 'ikar',
         username_ik: avbIkUsername.trim(),
         password_ik: avbIkPassword,
-        url_ikar: avbUrlIkar.trim()
+        url_ikar: avbUrlIkar.trim(),
+        relay_url: avbRelayUrl.trim(),
+        relay_secret: avbRelaySecret.trim()
       });
       const ik = res?.ikar || res;
       setAvbIkTestResult(ik);
@@ -398,7 +443,9 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
         url_nordwind: avbUrlNordwind.trim(),
         username_ik: avbIkUsername.trim(),
         password_ik: avbIkPassword,
-        url_ikar: avbUrlIkar.trim()
+        url_ikar: avbUrlIkar.trim(),
+        relay_url: avbRelayUrl.trim(),
+        relay_secret: avbRelaySecret.trim()
       });
       if (res?.ok) {
         setSuccessMsg(`2FA-авторизация в ${isIk ? 'Ikar' : 'Nordwind'} успешна! Сессия сохранена.`);
@@ -2157,6 +2204,87 @@ export default function AdminModal({ isOpen, onClose, currentUser }) {
             </div>
           ) : (
             <form onSubmit={handleSaveAviabit} className="space-y-4">
+              {/* КАРТОЧКА 0: РОССИЙСКИЙ ОБЛАЧНЫЙ ШЛЮЗ (YANDEX CLOUD RELAY) */}
+              <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <Server className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="font-extrabold text-sm text-slate-900 dark:text-slate-100">Российский облачный шлюз (Yandex Cloud Relay)</h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Обход блокировки IP хостинга Beget для всех ПК и телефонов (оставьте пустым для прямого подключения)</p>
+                    </div>
+                  </div>
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                    avbRelayUrl.trim()
+                      ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
+                  }`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${avbRelayUrl.trim() ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                    {avbRelayUrl.trim() ? 'Шлюз активен (РФ)' : 'Прямое подключение'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      URL облачной функции (HTTPS)
+                    </label>
+                    <input
+                      type="text"
+                      value={avbRelayUrl}
+                      onChange={(e) => setAvbRelayUrl(e.target.value)}
+                      placeholder="https://functions.yandexcloud.net/d4e..."
+                      className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Секретный ключ (RELAY_SECRET)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showAvbRelaySecret ? 'text' : 'password'}
+                        value={avbRelaySecret}
+                        onChange={(e) => setAvbRelaySecret(e.target.value)}
+                        placeholder="Тот же ключ, что в переменных функции"
+                        className="w-full px-3 py-2 pr-9 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAvbRelaySecret(!showAvbRelaySecret)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                      >
+                        {showAvbRelaySecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleTestRelay}
+                    disabled={avbRelayTesting || !avbRelayUrl.trim()}
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl shadow-sm transition-all disabled:opacity-50"
+                  >
+                    <Activity className={`w-3.5 h-3.5 ${avbRelayTesting ? 'animate-spin' : ''}`} />
+                    <span>{avbRelayTesting ? 'Проверка шлюза...' : 'Проверить шлюз'}</span>
+                  </button>
+
+                  {avbRelayTestResult && (
+                    <div className={`text-[11px] px-2.5 py-1.5 rounded-xl font-mono ${
+                      avbRelayTestResult.ok
+                        ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
+                    }`}>
+                      {avbRelayTestResult.message}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 
                 {/* КАРТОЧКА 1: NORDWIND AIRLINES */}

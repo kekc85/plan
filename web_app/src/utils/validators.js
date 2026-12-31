@@ -238,12 +238,12 @@ export function formatValidDateInterval(raw) {
     if (month > 12) month = 12;
     if (month < 1) month = 1;
 
-    let year = 2026;
+    let year = new Date().getFullYear();
     if (digits.length === 6) {
       const y2 = parseInt(digits.slice(4, 6), 10);
       year = 2000 + y2;
     } else if (digits.length >= 8) {
-      year = parseInt(digits.slice(4, 8), 10) || 2026;
+      year = parseInt(digits.slice(4, 8), 10) || new Date().getFullYear();
     }
 
     const d1 = new Date(year, month - 1, day);
@@ -262,9 +262,31 @@ export function formatValidDateInterval(raw) {
   return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`;
 }
 
-// Хронологическая сортировка рейсов по числу/дате и времени вылета (с учетом 24-часовой смены)
+// Подбор корректного года для даты формата ДД.ММ с учётом перехода через Новый год (декабрь <-> январь)
+export function resolveYearForDayMonth(day, month, refDate = new Date()) {
+  const refYear = refDate.getFullYear();
+  const refMonth = refDate.getMonth() + 1;
+  if (refMonth === 12 && month === 1) return refYear + 1;
+  if (refMonth === 1 && month === 12) return refYear - 1;
+  return refYear;
+}
+
+// Хронологическая сортировка рейсов по числу/дате и времени вылета (с учетом 24-часовой смены и Нового года)
 export function sortFlightsChronologically(flights, baseHour = 8) {
   if (!Array.isArray(flights)) return flights;
+
+  let hasDec = false;
+  let hasJan = false;
+  for (const f of flights) {
+    const dStr = f?.flight_date || f?.date || '';
+    if (dStr && dStr.includes('.')) {
+      const m = parseInt(dStr.split('.')[1], 10);
+      if (m === 12) hasDec = true;
+      if (m === 1) hasJan = true;
+    }
+  }
+  const crossesNewYear = hasDec && hasJan;
+
   return [...flights].sort((a, b) => {
     const getScore = (f) => {
       if (!f) return 99999999;
@@ -276,7 +298,7 @@ export function sortFlightsChronologically(flights, baseHour = 8) {
       const m = parts[1];
       if (isNaN(h) || isNaN(m)) return 99999999;
 
-      // Если указано конкретное число/дата (например 25.08 или 26.08)
+      // Если указано конкретное число/дата (например 31.12 или 01.01)
       let dayOffset = 0;
       const dStr = f.flight_date || f.date || '';
       if (dStr && dStr.includes('.')) {
@@ -284,7 +306,8 @@ export function sortFlightsChronologically(flights, baseHour = 8) {
         const day = dParts[0];
         const month = dParts[1];
         if (!isNaN(day) && !isNaN(month)) {
-          dayOffset = (month * 32 + day) * 1440;
+          const effectiveMonth = (crossesNewYear && month === 1) ? 13 : month;
+          dayOffset = (effectiveMonth * 32 + day) * 1440;
         }
       } else if (dStr) {
         const dayMatch = dStr.match(/\b(\d{1,2})\b/);
@@ -334,7 +357,8 @@ export function getFlightReleaseDateTime(flight) {
 
   // Если время вылета указано, и время выпуска больше времени вылета (например вылет 0:10, а выпуск 23:30),
   // значит выпуск происходит накануне вечером (day - 1)!
-  let releaseDate = new Date(currentYear, month, day, rH, rM, 0, 0);
+  const resolvedYear = resolveYearForDayMonth(day, month + 1, mskNow);
+  let releaseDate = new Date(resolvedYear, month, day, rH, rM, 0, 0);
   if (flTime && flTime.includes(':')) {
     const [fH] = flTime.split(':').map(Number);
     if (!isNaN(fH) && fH < rH) {
