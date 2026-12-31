@@ -2181,14 +2181,187 @@ function saveAviaBitCookie($name, $cookieVal) {
     setSystemSetting("aviabit_cookie_{$name}", $cookieVal);
 }
 
-function testAviaBitAuth($baseUrl, $username, $password, $confirmationCode = null) {
+function getAviaBitDirectCooldownFile() {
+    return rtrim(sys_get_temp_dir(), '/\\') . '/aeroplan_aviabit_direct_cooldown.json';
+}
+
+function getAviaBitDirectCooldownRemaining() {
+    $file = getAviaBitDirectCooldownFile();
+    if (!file_exists($file)) return 0;
+    $raw = @file_get_contents($file);
+    $data = is_string($raw) ? @json_decode($raw, true) : null;
+    if (!is_array($data) || empty($data['until_ts'])) return 0;
+    $rem = (int)$data['until_ts'] - time();
+    return $rem > 0 ? $rem : 0;
+}
+
+function setAviaBitDirectCooldown($seconds = 900) {
+    $file = getAviaBitDirectCooldownFile();
+    $payload = json_encode(['until_ts' => time() + max(60, (int)$seconds), 'updated_at' => date('Y-m-d H:i:s')]);
+    @file_put_contents($file, $payload, LOCK_EX);
+}
+
+function clearAviaBitDirectCooldown() {
+    $file = getAviaBitDirectCooldownFile();
+    if (file_exists($file)) {
+        @unlink($file);
+    }
+}
+
+function getAviaBitRelayConfig($overrideUrl = null, $overrideSecret = null) {
+    $url = ($overrideUrl !== null) ? trim((string)$overrideUrl) : trim((string)getSystemSetting('aviabit_relay_url', ''));
+    $secret = ($overrideSecret !== null) ? trim((string)$overrideSecret) : trim((string)getSystemSetting('aviabit_relay_secret', ''));
+    return [
+        'url' => $url,
+        'secret' => $secret,
+    ];
+}
+
+function normalizeAviaBitHeadersMap($headers) {
+    $map = [];
+    if (!is_array($headers)) return $map;
+    foreach ($headers as $k => $v) {
+        if (is_int($k) && is_string($v) && strpos($v, ':') !== false) {
+            list($hk, $hv) = explode(':', $v, 2);
+            $map[trim($hk)] = trim($hv);
+        } elseif (is_string($k)) {
+            $map[trim($k)] = trim((string)$v);
+        }
+    }
+    return $map;
+}
+
+function callAviaBitRelay($payload, $timeoutSec = 25, $relayCfg = null) {
+    if ($relayCfg === null) {
+        $relayCfg = getAviaBitRelayConfig();
+    }
+    $relayUrl = trim((string)($relayCfg['url'] ?? ''));
+    $relaySecret = trim((string)($relayCfg['secret'] ?? ''));
+    if ($relayUrl === '') {
+        return ['ok' => false, 'http_code' => 0, 'data' => null, 'error' => 'URL облачного шлюза не задан'];
+    }
+    if (!preg_match('#^https://#i', $relayUrl)) {
+        return ['ok' => false, 'http_code' => 0, 'data' => null, 'error' => 'URL облачного шлюза должен начинаться с https://'];
+    }
+
+    $jsonPayload = json_encode($payload, JSON_UNESCAPED_UNICODE);
+    $ch = curl_init($relayUrl);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonPayload);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_ENCODING, '');
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 6);
+    curl_setopt($ch, CURLOPT_TIMEOUT, max(5, (int)$timeoutSec));
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, [
+        'Content-Type: application/json; charset=utf-8',
+        'Accept: application/json',
+        'X-Relay-Secret: ' . $relaySecret,
+    ]);
+    $res = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($curlErr) {
+        return ['ok' => false, 'http_code' => $httpCode, 'data' => null, 'error' => "Ошибка связи со шлюзом: $curlErr"];
+    }
+
+    $decoded = is_string($res) ? @json_decode($res, true) : null;
+    if ($httpCode === 403) {
+        return ['ok' => false, 'http_code' => 403, 'data' => $decoded, 'error' => 'Шлюз отклонил запрос (проверьте секретный ключ RELAY_SECRET)'];
+    }
+    if ($httpCode < 200 || $httpCode >= 300 || !is_array($decoded)) {
+        $msg = is_array($decoded) ? ($decoded['error'] ?? "HTTP $httpCode") : "HTTP $httpCode";
+        return ['ok' => false, 'http_code' => $httpCode, 'data' => $decoded, 'error' => "Ошибка шлюза: $msg"];
+    }
+    return ['ok' => true, 'http_code' => $httpCode, 'data' => $decoded, 'error' => ''];
+}
+
+function aviabitHttpSingle($url, $method = 'GET', $headers = [], $body = null, $timeoutSec = 15, $connectTimeoutSec = 5, $relayCfg = null) {
+    if ($relayCfg === null) {
+        $relayCfg = getAviaBitRelayConfig();
+    }
+
+    // Если настроен российский облачный шлюз — идём через него
+    if (!empty($relayCfg['url'])) {
+        $relayPayload = [
+            'mode' => 'single',
+            'url' => $url,
+            'method' => strtoupper($method),
+            'headers' => normalizeAviaBitHeadersMap($headers),
+            'timeout' => max(3, min(20, (int)$timeoutSec)),
+        ];
+        if ($body !== null && strtoupper($method) === 'POST') {
+            $relayPayload['body'] = is_string($body) ? $body : json_encode($body, JSON_UNESCAPED_UNICODE);
+        }
+        $relayRes = callAviaBitRelay($relayPayload, max(10, (int)$timeoutSec + 8), $relayCfg);
+        if (!$relayRes['ok']) {
+            return [
+                'ok' => false,
+                'status' => (int)($relayRes['http_code'] ?? 0),
+                'set_cookie' => '',
+                'body' => '',
+                'error' => $relayRes['error'],
+            ];
+        }
+        $d = $relayRes['data'];
+        return [
+            'ok' => !empty($d['ok']),
+            'status' => (int)($d['status'] ?? 0),
+            'set_cookie' => (string)($d['set_cookie'] ?? ''),
+            'body' => (string)($d['body'] ?? ''),
+            'error' => (string)($d['error'] ?? ''),
+        ];
+    }
+
+    // Прямой запрос с хостинга Beget (с коротким connect timeout, чтобы не зависать)
+    $ch = curl_init($url);
+    $methodUpper = strtoupper($method);
+    if ($methodUpper === 'POST') {
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, is_string($body) ? $body : json_encode($body, JSON_UNESCAPED_UNICODE));
+    }
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HEADER, true);
+    curl_setopt($ch, CURLOPT_ENCODING, '');
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, max(2, (int)$connectTimeoutSec));
+    curl_setopt($ch, CURLOPT_TIMEOUT, max(3, (int)$timeoutSec));
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    $res = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($curlErr) {
+        return ['ok' => false, 'status' => $httpCode, 'set_cookie' => '', 'body' => '', 'error' => "cURL: $curlErr"];
+    }
+
+    $headerStr = substr((string)$res, 0, $headerSize);
+    $bodyStr = substr((string)$res, $headerSize);
+    $cookieVal = '';
+    if (preg_match('/connect\.sid=([^;]+)/i', $headerStr, $m)) {
+        $cookieVal = trim($m[1]);
+    }
+    return [
+        'ok' => ($httpCode >= 200 && $httpCode < 300),
+        'status' => $httpCode,
+        'set_cookie' => $cookieVal,
+        'body' => $bodyStr,
+        'error' => '',
+    ];
+}
+
+function testAviaBitAuth($baseUrl, $username, $password, $confirmationCode = null, $relayCfg = null) {
     $origin = rtrim($baseUrl, '/');
     $payloadData = [
         'rememberMe' => true,
         'version' => [
-            'date' => '2026-08-06T08:00:00.000Z',
+            'date' => '2026-10-15T08:00:00.000Z',
             'company' => 'ООО "АвиаБит"',
-            'number' => '9.8.1'
+            'number' => '9.10.1'
         ],
         'eng' => false,
         'username' => $username,
@@ -2201,34 +2374,29 @@ function testAviaBitAuth($baseUrl, $username, $password, $confirmationCode = nul
     }
 
     $authPayload = json_encode($payloadData);
+    $res = aviabitHttpSingle(
+        "$origin/api/auth",
+        'POST',
+        [
+            "Origin: $origin",
+            "Referer: $origin/plan-flight",
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Content-Type: application/json',
+            'Accept: application/json, text/plain, */*'
+        ],
+        $authPayload,
+        18,
+        6,
+        $relayCfg
+    );
 
-    $ch = curl_init("$origin/api/auth");
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $authPayload);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_HEADER, true);
-    curl_setopt($ch, CURLOPT_ENCODING, '');
-    curl_setopt($ch, CURLOPT_TIMEOUT, 20);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        "Origin: $origin",
-        "Referer: $origin/plan-flight",
-        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Content-Type: application/json',
-        'Accept: application/json, text/plain, */*'
-    ]);
-    $res = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-    $curlErr = curl_error($ch);
-    curl_close($ch);
-
-    if ($curlErr) {
-        return ['ok' => false, 'code' => $httpCode, 'message' => "Ошибка сети/cURL: $curlErr"];
+    if (!empty($res['error'])) {
+        return ['ok' => false, 'code' => $res['status'], 'message' => "Ошибка сети/шлюза: {$res['error']}"];
     }
 
-    $headerStr = substr($res, 0, $headerSize);
-    $bodyStr = substr($res, $headerSize);
+    $httpCode = (int)$res['status'];
+    $bodyStr = (string)$res['body'];
+    $cookieVal = $res['set_cookie'] !== '' ? $res['set_cookie'] : null;
     $bodyJson = @json_decode($bodyStr, true);
 
     // 1. Проверяем требование 2FA (может приходить и при 401, и при 200 с кодом CHECK_AUTH_FAILED)
@@ -2245,13 +2413,7 @@ function testAviaBitAuth($baseUrl, $username, $password, $confirmationCode = nul
         ];
     }
 
-    // 2. Извлекаем куку connect.sid
-    $cookieVal = null;
-    if (preg_match('/connect\.sid=([^;]+)/i', $headerStr, $m)) {
-        $cookieVal = trim($m[1]);
-    }
-
-    // 3. Успех ТОЛЬКО если HTTP 200 И получена кука connect.sid
+    // 2. Успех ТОЛЬКО если HTTP 200 И получена кука connect.sid
     if ($httpCode === 200 && !empty($cookieVal)) {
         $cookieName = (strpos($origin, 'ikar') !== false) ? 'ikar' : 'nordwind';
         saveAviaBitCookie($cookieName, $cookieVal);
@@ -2263,7 +2425,7 @@ function testAviaBitAuth($baseUrl, $username, $password, $confirmationCode = nul
         ];
     }
 
-    // 4. Ошибки авторизации
+    // 3. Ошибки авторизации
     $errDetail = '';
     if (is_array($bodyJson)) {
         $errDetail = $bodyJson['message'] ?? $bodyJson['error'] ?? '';
@@ -2295,18 +2457,75 @@ function resetAviaBitSessions() {
 }
 
 /**
- * Пакетное выполнение HTTP GET-запросов к AviaBit через curl_multi с ограничением пула.
+ * Пакетное выполнение HTTP GET-запросов к AviaBit через облачный шлюз или curl_multi с ограничением пула.
  * Возвращает ассоциативный массив результатов вида ['ok' => [key => json], 'failed' => [req...]].
  */
-function execCurlMultiBatch($requests, $batchSize = 10, $timeoutSec = 12) {
+function execCurlMultiBatch($requests, $batchSize = 3, $timeoutSec = 12, $relayCfg = null) {
     $ok = [];
     $failed = [];
     if (empty($requests)) {
         return ['ok' => $ok, 'failed' => $failed];
     }
+    if ($relayCfg === null) {
+        $relayCfg = getAviaBitRelayConfig();
+    }
 
+    // Режим российского облачного шлюза (чанки по 20 запросов, внутри 4 потока)
+    if (!empty($relayCfg['url'])) {
+        $chunks = array_chunk($requests, 20);
+        foreach ($chunks as $chunk) {
+            $relayItems = [];
+            $reqByKey = [];
+            foreach ($chunk as $req) {
+                $key = (string)$req['key'];
+                $baseUrl = $req['baseUrl'];
+                $cookieVal = $req['cookie'];
+                $reqByKey[$key] = $req;
+                $relayItems[] = [
+                    'key' => $key,
+                    'url' => $req['url'],
+                    'headers' => [
+                        'Origin' => $baseUrl,
+                        'Referer' => "$baseUrl/plan-flight",
+                        'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                        'Accept' => 'application/json, text/plain, */*',
+                        'Cookie' => "connect.sid=$cookieVal",
+                    ],
+                ];
+            }
+
+            $relayRes = callAviaBitRelay([
+                'mode' => 'batch',
+                'max_workers' => 4,
+                'timeout' => max(3, min(15, (int)$timeoutSec)),
+                'requests' => $relayItems,
+            ], 35, $relayCfg);
+
+            $results = ($relayRes['ok'] && is_array($relayRes['data']['results'] ?? null))
+                ? $relayRes['data']['results']
+                : [];
+
+            foreach ($reqByKey as $key => $req) {
+                $itemRes = $results[$key] ?? null;
+                $code = is_array($itemRes) ? (int)($itemRes['status'] ?? 0) : 0;
+                $body = is_array($itemRes) ? (string)($itemRes['body'] ?? '') : '';
+                $parsed = ($code === 200 && $body !== '') ? json_decode($body, true) : null;
+                if ($code === 200 && is_array($parsed)) {
+                    $ok[$key] = $parsed;
+                } else {
+                    $failed[] = $req;
+                }
+            }
+        }
+        return ['ok' => $ok, 'failed' => $failed];
+    }
+
+    // Прямой режим curl_multi с вежливым размером пула и паузой между чанками
     $chunks = array_chunk($requests, max(1, (int)$batchSize));
-    foreach ($chunks as $chunk) {
+    foreach ($chunks as $chunkIdx => $chunk) {
+        if ($chunkIdx > 0) {
+            usleep(180000); // 180 мс между чанками для мягкого профиля нагрузки
+        }
         $mh = curl_multi_init();
         $handles = [];
         $reqByKey = [];
@@ -2320,7 +2539,7 @@ function execCurlMultiBatch($requests, $batchSize = 10, $timeoutSec = 12) {
             $ch = curl_init($req['url']);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($ch, CURLOPT_TIMEOUT, $timeoutSec);
-            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 6);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
             curl_setopt($ch, CURLOPT_HTTPHEADER, [
                 "Origin: $baseUrl",
@@ -2508,7 +2727,7 @@ function parseAviaBitCrewXml($crewXmlStr) {
     return ($cockpit > 0 || $cabin > 0 || $its > 0 || $pax > 0) ? "{$cockpit}/{$cabin}/{$its}/{$pax}" : '';
 }
 
-function fetchAviaBitSchedule($baseUrl, $username, $password, $startTsMs, $endTsMs, $name = 'nordwind', &$diag = []) {
+function fetchAviaBitSchedule($baseUrl, $username, $password, $startTsMs, $endTsMs, $name = 'nordwind', &$diag = [], &$errors = [], $relayCfg = null) {
     $origin = rtrim($baseUrl, '/');
     $referer = $origin . '/plan-flight';
 
@@ -2530,76 +2749,107 @@ function fetchAviaBitSchedule($baseUrl, $username, $password, $startTsMs, $endTs
 
     // 1. Прямой запрос суточного плана полетов со всеми бортами флота (полный охват входящих плеч)
     $url = "$origin/api/plan-flight?dateBegin={$startTsMs}&dateEnd={$endTsMs}&eng=false&apCode=3&apId=0&showCancel=false";
-    $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-    $schedRes = curl_exec($ch);
-    $schedCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $schedErr = curl_error($ch);
-    curl_close($ch);
+    $res1 = aviabitHttpSingle($url, 'GET', $headers, null, 15, 5, $relayCfg);
+    $schedCode = (int)$res1['status'];
+    $schedRes = (string)$res1['body'];
+    $schedErr = (string)$res1['error'];
 
-    $diag[] = "[$name] sched_code: $schedCode, len: " . strlen($schedRes);
+    $diag[] = "[$name] sched_code: $schedCode, len: " . strlen($schedRes) . ($schedErr !== '' ? ", err: $schedErr" : '');
 
-    if ($schedCode === 200 && $schedRes) {
+    // Если произошла сетевая ошибка или таймаут — НЕ запускаем бессмысленный логин и повтор
+    if ($schedErr !== '' || $schedCode === 0) {
+        if (empty($relayCfg['url'])) {
+            // 15 минут тишины для авто-сверок в прямом режиме, чтобы не продлевать бан IP Beget
+            setAviaBitDirectCooldown(900);
+        }
+        $errors[] = "[$name] Сервер AviaBit не отвечает" . ($schedErr !== '' ? " ($schedErr)" : '');
+        return [];
+    }
+
+    // Любой реальный HTTP-ответ от AviaBit снимает паузу прямого режима
+    if (empty($relayCfg['url']) && $schedCode > 0) {
+        clearAviaBitDirectCooldown();
+    }
+
+    if ($schedCode === 200 && $schedRes !== '') {
         $data = json_decode($schedRes, true);
         if (is_array($data)) {
             return $data;
         }
     }
 
-    // 2. Если сессия устарела (код 302, 401) - выполняем логин
+    // 2. Повторная авторизация ТОЛЬКО если сессия истекла (302 / 401 / 403)
+    if (!in_array($schedCode, [302, 401, 403], true)) {
+        $errors[] = "[$name] Неожиданный ответ AviaBit (HTTP $schedCode)";
+        return [];
+    }
+
     $authPayload = json_encode([
         'rememberMe' => true,
         'version' => [
-            'date' => '2026-08-06T08:00:00.000Z',
+            'date' => '2026-10-15T08:00:00.000Z',
             'company' => 'ООО "АвиаБит"',
-            'number' => '9.8.1'
+            'number' => '9.10.1'
         ],
         'eng' => false,
         'username' => $username,
         'password' => $password
     ]);
 
-    $ch = curl_init("$origin/api/auth");
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $authPayload);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_HEADER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 20);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        "Origin: $origin",
-        "Referer: $referer",
-        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Content-Type: application/json',
-        'Accept: application/json, text/plain, */*'
-    ]);
-    $authFull = curl_exec($ch);
-    curl_close($ch);
+    $authRes = aviabitHttpSingle(
+        "$origin/api/auth",
+        'POST',
+        [
+            "Origin: $origin",
+            "Referer: $referer",
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Content-Type: application/json',
+            'Accept: application/json, text/plain, */*'
+        ],
+        $authPayload,
+        15,
+        5,
+        $relayCfg
+    );
 
-    if (preg_match('/connect\.sid=([^;]+)/', $authFull, $m)) {
-        $newCookie = $m[1];
-        saveAviaBitCookie($name, $newCookie);
-        $headers[count($headers) - 1] = "Cookie: connect.sid=$newCookie";
+    if (!empty($authRes['error'])) {
+        $errors[] = "[$name] Ошибка авторизации AviaBit ({$authRes['error']})";
+        return [];
     }
 
-    // Повторный запрос расписания
-    $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-    $schedRes2 = curl_exec($ch);
-    curl_close($ch);
+    $authJson = @json_decode((string)$authRes['body'], true);
+    if (is_array($authJson) && (($authJson['code'] ?? '') === 'CHECK_AUTH_FAILED')) {
+        $errors[] = "[$name] Требуется код 2FA (подтвердите в Админке → Шлюз AviaBit)";
+        $diag[] = "[$name] auth need_2fa";
+        return [];
+    }
 
-    if ($schedRes2) {
-        $data = json_decode($schedRes2, true);
+    $newCookie = trim((string)($authRes['set_cookie'] ?? ''));
+    if ((int)$authRes['status'] !== 200 || $newCookie === '') {
+        $authMsg = is_array($authJson) ? ($authJson['message'] ?? $authJson['error'] ?? '') : '';
+        $errors[] = "[$name] Не удалось авторизоваться в AviaBit" . ($authMsg !== '' ? " ($authMsg)" : " (HTTP {$authRes['status']})");
+        $diag[] = "[$name] auth failed: HTTP {$authRes['status']}";
+        return [];
+    }
+
+    saveAviaBitCookie($name, $newCookie);
+    $headers[count($headers) - 1] = "Cookie: connect.sid=$newCookie";
+
+    // Повторный запрос расписания с новой кукой
+    $res2 = aviabitHttpSingle($url, 'GET', $headers, null, 15, 5, $relayCfg);
+    $diag[] = "[$name] sched2_code: {$res2['status']}, len: " . strlen((string)$res2['body']);
+    if (!empty($res2['error'])) {
+        $errors[] = "[$name] Повторный запрос расписания не удался ({$res2['error']})";
+        return [];
+    }
+
+    if ((int)$res2['status'] === 200 && !empty($res2['body'])) {
+        $data = json_decode($res2['body'], true);
         if (is_array($data)) {
             return $data;
         }
     }
+    $errors[] = "[$name] Не удалось загрузить расписание после входа (HTTP {$res2['status']})";
     return [];
 }
 
@@ -2607,6 +2857,7 @@ function fetchAviaBitSchedule($baseUrl, $username, $password, $startTsMs, $endTs
 // ЭНДПОИНТ: /fetch_schedule (Парсер AviaBit)
 // ----------------------------------------------------
 if ($route === '/fetch_schedule') {
+    @set_time_limit(90);
     getAuthUser();
     $input = getJsonInput();
     $dateFrom = $input['date_from'] ?? date('d.m.Y');
@@ -2614,6 +2865,7 @@ if ($route === '/fetch_schedule') {
     $dateTo = $input['date_to'] ?? date('d.m.Y', strtotime('+1 day'));
     $timeTo = $input['time_to'] ?? '14:00';
     $airline = $input['airline'] ?? 'both';
+    $forceRefresh = !empty($input['force_refresh']);
 
     $dFromParts = explode('.', $dateFrom);
     $tFromParts = explode(':', $timeFrom);
@@ -2706,21 +2958,73 @@ if ($route === '/fetch_schedule') {
     $avbIkPass = getSystemSetting('aviabit_ik_password', $defaultPass);
     $urlIkar = getSystemSetting('aviabit_url_ikar', 'https://aviabit.ikar.aero');
 
+    $relayCfg = getAviaBitRelayConfig();
+    $sortedDepKeys = array_keys($allowedDeps);
+    sort($sortedDepKeys);
+    $cacheKey = implode('|', [$dateFrom, $timeFrom, $dateTo, $timeTo, $airline, implode(',', $sortedDepKeys)]);
+    $cacheFile = rtrim(sys_get_temp_dir(), '/\\') . '/aeroplan_aviabit_cache_' . md5($cacheKey) . '.json';
+
+    // Защита от продления бана IP Beget: во время cooldown фоновые авто-сверки не шлют пакеты на AviaBit
+    if (empty($relayCfg['url']) && !$forceRefresh) {
+        $cooldownRem = getAviaBitDirectCooldownRemaining();
+        if ($cooldownRem > 0) {
+            $cooldownMins = (int)ceil($cooldownRem / 60);
+            echo json_encode([
+                'success' => false,
+                'cooldown' => true,
+                'retry_after_sec' => $cooldownRem,
+                'count' => 0,
+                'flights' => [],
+                'message' => "Прямой доступ к AviaBit с хостинга временно на паузе ({$cooldownMins} мин), чтобы не продлевать блокировку IP. Подключите российский шлюз в Админке → Шлюз AviaBit или нажмите ручную загрузку позже.",
+                'diag' => ["direct_cooldown_remaining={$cooldownRem}s"]
+            ]);
+            exit;
+        }
+    }
+
+    // Серверный кэш-дедупликатор (120 сек) для фоновых авто-сверок со всех вкладок
+    if (!$forceRefresh && file_exists($cacheFile)) {
+        $cacheAge = time() - (int)@filemtime($cacheFile);
+        if ($cacheAge >= 0 && $cacheAge < 120) {
+            $cachedRaw = @file_get_contents($cacheFile);
+            $cachedJson = is_string($cachedRaw) ? @json_decode($cachedRaw, true) : null;
+            if (is_array($cachedJson) && !empty($cachedJson['success'])) {
+                $cachedJson['cached'] = true;
+                $cachedJson['cache_age_sec'] = $cacheAge;
+                echo json_encode($cachedJson);
+                exit;
+            }
+        }
+    }
+
     $rawFlights = [];
     $diag = [];
+    $errors = [];
     if ($airline === 'both' || $airline === 'nordwind') {
-        $nw = fetchAviaBitSchedule($urlNordwind, $avbNwUser, $avbNwPass, $tsStartMs, $tsEndMs, 'nordwind', $diag);
+        $nw = fetchAviaBitSchedule($urlNordwind, $avbNwUser, $avbNwPass, $tsStartMs, $tsEndMs, 'nordwind', $diag, $errors, $relayCfg);
         if (!empty($nw)) {
             foreach ($nw as &$f) { $f['_airline'] = 'nordwind'; }
             $rawFlights = array_merge($rawFlights, $nw);
         }
     }
     if ($airline === 'both' || $airline === 'ikar') {
-        $ik = fetchAviaBitSchedule($urlIkar, $avbIkUser, $avbIkPass, $tsStartMs, $tsEndMs, 'ikar', $diag);
+        $ik = fetchAviaBitSchedule($urlIkar, $avbIkUser, $avbIkPass, $tsStartMs, $tsEndMs, 'ikar', $diag, $errors, $relayCfg);
         if (!empty($ik)) {
             foreach ($ik as &$f) { $f['_airline'] = 'ikar'; }
             $rawFlights = array_merge($rawFlights, $ik);
         }
+    }
+
+    if (empty($rawFlights) && !empty($errors)) {
+        echo json_encode([
+            'success' => false,
+            'count' => 0,
+            'flights' => [],
+            'message' => implode(' | ', $errors),
+            'diag' => $diag,
+            'interval_info' => "{$dateFrom} {$timeFrom} — {$dateTo} {$timeTo}"
+        ]);
+        exit;
     }
 
     // Индексация всех рейсов флота по бортовым номерам для вычисления входящих плеч
@@ -2815,13 +3119,13 @@ if ($route === '/fetch_schedule') {
             ];
         }
 
-        $batchRes1 = execCurlMultiBatch($prelimReqs, 10, 12);
+        $batchRes1 = execCurlMultiBatch($prelimReqs, 3, 12, $relayCfg);
         foreach ($batchRes1['ok'] as $pfKey => $json) {
             $preliminaries[(int)$pfKey] = $json;
         }
         $failedAfterRetry = 0;
         if (!empty($batchRes1['failed'])) {
-            $retryRes = execCurlMultiBatch($batchRes1['failed'], 6, 15);
+            $retryRes = execCurlMultiBatch($batchRes1['failed'], 2, 12, $relayCfg);
             foreach ($retryRes['ok'] as $pfKey => $json) {
                 $preliminaries[(int)$pfKey] = $json;
             }
@@ -2871,12 +3175,12 @@ if ($route === '/fetch_schedule') {
             ];
         }
 
-        $tlistBatch1 = execCurlMultiBatch($tlistReqs, 10, 10);
+        $tlistBatch1 = execCurlMultiBatch($tlistReqs, 3, 10, $relayCfg);
         foreach ($tlistBatch1['ok'] as $pfKey => $json) {
             $telexLists[(int)$pfKey] = $json;
         }
         if (!empty($tlistBatch1['failed'])) {
-            $tlistRetry = execCurlMultiBatch($tlistBatch1['failed'], 6, 12);
+            $tlistRetry = execCurlMultiBatch($tlistBatch1['failed'], 2, 12, $relayCfg);
             foreach ($tlistRetry['ok'] as $pfKey => $json) {
                 $telexLists[(int)$pfKey] = $json;
             }
@@ -2967,10 +3271,10 @@ if ($route === '/fetch_schedule') {
             }
         }
 
-        $msgBatch1 = execCurlMultiBatch($msgReqs, 10, 10);
+        $msgBatch1 = execCurlMultiBatch($msgReqs, 3, 10, $relayCfg);
         $msgCombined = $msgBatch1['ok'];
         if (!empty($msgBatch1['failed'])) {
-            $msgRetry = execCurlMultiBatch($msgBatch1['failed'], 6, 12);
+            $msgRetry = execCurlMultiBatch($msgBatch1['failed'], 2, 12, $relayCfg);
             $msgCombined = array_merge($msgCombined, $msgRetry['ok']);
         }
         foreach ($msgCombined as $hKey => $json) {
@@ -3233,13 +3537,21 @@ if ($route === '/fetch_schedule') {
         ];
     }
 
-    echo json_encode([
+    $responsePayload = [
         'success' => true,
         'count' => count($processed),
         'flights' => $processed,
         'diag' => $diag,
+        'warnings' => $errors,
+        'via_relay' => !empty($relayCfg['url']),
         'interval_info' => "{$dateFrom} {$timeFrom} — {$dateTo} {$timeTo}"
-    ]);
+    ];
+
+    if (count($processed) > 0) {
+        @file_put_contents($cacheFile, json_encode($responsePayload, JSON_UNESCAPED_UNICODE), LOCK_EX);
+    }
+
+    echo json_encode($responsePayload);
     exit;
 }
 
@@ -3678,6 +3990,7 @@ if (strpos($route, '/admin/telegram') === 0) {
 // ЭНДПОИНТЫ: /admin/aviabit/* (Управление учетной записью парсера AviaBit)
 // ----------------------------------------------------
 if (strpos($route, '/admin/aviabit') === 0) {
+    @set_time_limit(45);
     $authUser = getAuthUser();
     if ($authUser['role'] !== 'admin' && $authUser['role'] !== 'moderator') {
         http_response_code(403);
@@ -3700,6 +4013,9 @@ if (strpos($route, '/admin/aviabit') === 0) {
             $passIk = getSystemSetting('aviabit_ik_password', $defaultPass);
             $urlIk = getSystemSetting('aviabit_url_ikar', 'https://aviabit.ikar.aero');
 
+            $relayUrl = getSystemSetting('aviabit_relay_url', '');
+            $relaySecret = getSystemSetting('aviabit_relay_secret', '');
+
             $hasNwCookie = !empty(getAviaBitCookie('nordwind', ''));
             $hasIkCookie = !empty(getAviaBitCookie('ikar', ''));
 
@@ -3712,6 +4028,8 @@ if (strpos($route, '/admin/aviabit') === 0) {
                 'password_ik' => $passIk,
                 'url_ikar' => $urlIk,
                 'has_ikar_session' => $hasIkCookie,
+                'relay_url' => $relayUrl,
+                'relay_secret' => $relaySecret,
                 'username' => $userNw,
                 'password' => $passNw
             ]);
@@ -3725,45 +4043,125 @@ if (strpos($route, '/admin/aviabit') === 0) {
                 exit;
             }
             $input = getJsonInput();
+            $defaultUser = getSystemSetting('aviabit_username', 'a.zubkov');
+            $defaultPass = getSystemSetting('aviabit_password', 'SoLnCeVo1985');
+            $oldNwUser = getSystemSetting('aviabit_nw_username', $defaultUser);
+            $oldNwPass = getSystemSetting('aviabit_nw_password', $defaultPass);
+            $oldNwUrl = getSystemSetting('aviabit_url_nordwind', 'https://aviabit.nordwindairlines.ru');
+            $oldIkUser = getSystemSetting('aviabit_ik_username', $defaultUser);
+            $oldIkPass = getSystemSetting('aviabit_ik_password', $defaultPass);
+            $oldIkUrl = getSystemSetting('aviabit_url_ikar', 'https://aviabit.ikar.aero');
+
+            $credsChanged = false;
+
             if (isset($input['username_nw'])) {
-                setSystemSetting('aviabit_nw_username', trim($input['username_nw']));
-                setSystemSetting('aviabit_username', trim($input['username_nw']));
+                $val = trim($input['username_nw']);
+                if ($val !== $oldNwUser) $credsChanged = true;
+                setSystemSetting('aviabit_nw_username', $val);
+                setSystemSetting('aviabit_username', $val);
             } elseif (isset($input['username'])) {
-                setSystemSetting('aviabit_nw_username', trim($input['username']));
-                setSystemSetting('aviabit_username', trim($input['username']));
+                $val = trim($input['username']);
+                if ($val !== $oldNwUser) $credsChanged = true;
+                setSystemSetting('aviabit_nw_username', $val);
+                setSystemSetting('aviabit_username', $val);
             }
 
             if (isset($input['password_nw'])) {
-                setSystemSetting('aviabit_nw_password', (string)$input['password_nw']);
-                setSystemSetting('aviabit_password', (string)$input['password_nw']);
+                $val = (string)$input['password_nw'];
+                if ($val !== $oldNwPass) $credsChanged = true;
+                setSystemSetting('aviabit_nw_password', $val);
+                setSystemSetting('aviabit_password', $val);
             } elseif (isset($input['password'])) {
-                setSystemSetting('aviabit_nw_password', (string)$input['password']);
-                setSystemSetting('aviabit_password', (string)$input['password']);
+                $val = (string)$input['password'];
+                if ($val !== $oldNwPass) $credsChanged = true;
+                setSystemSetting('aviabit_nw_password', $val);
+                setSystemSetting('aviabit_password', $val);
             }
 
             if (isset($input['username_ik'])) {
-                setSystemSetting('aviabit_ik_username', trim($input['username_ik']));
+                $val = trim($input['username_ik']);
+                if ($val !== $oldIkUser) $credsChanged = true;
+                setSystemSetting('aviabit_ik_username', $val);
             }
             if (isset($input['password_ik'])) {
-                setSystemSetting('aviabit_ik_password', (string)$input['password_ik']);
+                $val = (string)$input['password_ik'];
+                if ($val !== $oldIkPass) $credsChanged = true;
+                setSystemSetting('aviabit_ik_password', $val);
             }
 
-            if (isset($input['url_nordwind'])) setSystemSetting('aviabit_url_nordwind', trim($input['url_nordwind']));
-            if (isset($input['url_ikar'])) setSystemSetting('aviabit_url_ikar', trim($input['url_ikar']));
+            if (isset($input['url_nordwind'])) {
+                $val = trim($input['url_nordwind']);
+                if ($val !== $oldNwUrl) $credsChanged = true;
+                setSystemSetting('aviabit_url_nordwind', $val);
+            }
+            if (isset($input['url_ikar'])) {
+                $val = trim($input['url_ikar']);
+                if ($val !== $oldIkUrl) $credsChanged = true;
+                setSystemSetting('aviabit_url_ikar', $val);
+            }
 
-            // Если сменились учетные данные - очищаем старые сессии
-            resetAviaBitSessions();
+            if (array_key_exists('relay_url', $input)) {
+                setSystemSetting('aviabit_relay_url', trim((string)$input['relay_url']));
+            }
+            if (array_key_exists('relay_secret', $input)) {
+                setSystemSetting('aviabit_relay_secret', trim((string)$input['relay_secret']));
+            }
 
-            logSystemEvent('INFO', 'system', "Администратор '{$authUser['username']}' обновил раздельные учетные записи AviaBit (Nordwind/Ikar)", null, $authUser['id'], $authUser['username'], getClientIp());
+            // Сбрасываем старые сессии только если реально изменились учётные данные / URL порталов AviaBit
+            if ($credsChanged) {
+                resetAviaBitSessions();
+            }
 
-            echo json_encode(['success' => true, 'message' => 'Учетные данные AviaBit успешно сохранены. Кэш сессий обновлен.']);
+            logSystemEvent('INFO', 'system', "Администратор '{$authUser['username']}' обновил настройки шлюза AviaBit" . ($credsChanged ? ' (сессии сброшены)' : ' (сессии сохранены)'), null, $authUser['id'], $authUser['username'], getClientIp());
+
+            echo json_encode([
+                'success' => true,
+                'sessions_reset' => $credsChanged,
+                'message' => $credsChanged
+                    ? 'Учетные данные AviaBit успешно сохранены. Кэш сессий обновлен.'
+                    : 'Настройки шлюза AviaBit успешно сохранены.'
+            ]);
             exit;
         }
+    }
+
+    if ($route === '/admin/aviabit/test_relay' && $method === 'POST') {
+        $input = getJsonInput();
+        $relayUrl = array_key_exists('relay_url', $input) ? trim((string)$input['relay_url']) : null;
+        $relaySecret = array_key_exists('relay_secret', $input) ? trim((string)$input['relay_secret']) : null;
+        $relayCfg = getAviaBitRelayConfig($relayUrl, $relaySecret);
+
+        $startedAt = microtime(true);
+        $res = callAviaBitRelay(['mode' => 'ping'], 12, $relayCfg);
+        $latencyMs = (int)round((microtime(true) - $startedAt) * 1000);
+
+        if ($res['ok'] && !empty($res['data']['ok'])) {
+            $svc = (string)($res['data']['service'] ?? 'relay');
+            echo json_encode([
+                'ok' => true,
+                'latency_ms' => $latencyMs,
+                'service' => $svc,
+                'region' => (string)($res['data']['region'] ?? ''),
+                'message' => "Шлюз доступен ({$latencyMs} мс, {$svc})"
+            ]);
+        } else {
+            echo json_encode([
+                'ok' => false,
+                'latency_ms' => $latencyMs,
+                'service' => '',
+                'message' => $res['error'] ?: 'Не удалось связаться со шлюзом'
+            ]);
+        }
+        exit;
     }
 
     if (($route === '/admin/aviabit/test' || $route === '/admin/aviabit_test') && $method === 'POST') {
         $input = getJsonInput();
         $target = $input['target'] ?? $input['airline'] ?? 'both';
+        $relayCfg = getAviaBitRelayConfig(
+            array_key_exists('relay_url', $input) ? (string)$input['relay_url'] : null,
+            array_key_exists('relay_secret', $input) ? (string)$input['relay_secret'] : null
+        );
 
         $defaultUser = getSystemSetting('aviabit_username', 'a.zubkov');
         $defaultPass = getSystemSetting('aviabit_password', 'SoLnCeVo1985');
@@ -3780,10 +4178,10 @@ if (strpos($route, '/admin/aviabit') === 0) {
         $ikResult = null;
 
         if ($target === 'both' || $target === 'nordwind') {
-            $nwResult = testAviaBitAuth($testUrlNw, $testUserNw, $testPassNw);
+            $nwResult = testAviaBitAuth($testUrlNw, $testUserNw, $testPassNw, null, $relayCfg);
         }
         if ($target === 'both' || $target === 'ikar') {
-            $ikResult = testAviaBitAuth($testUrlIk, $testUserIk, $testPassIk);
+            $ikResult = testAviaBitAuth($testUrlIk, $testUserIk, $testPassIk, null, $relayCfg);
         }
 
         $isSuccess = false;
@@ -3809,6 +4207,10 @@ if (strpos($route, '/admin/aviabit') === 0) {
         $input = getJsonInput();
         $airline = strtolower($input['airline'] ?? 'ikar');
         $code = trim($input['code'] ?? $input['confirmationCode'] ?? '');
+        $relayCfg = getAviaBitRelayConfig(
+            array_key_exists('relay_url', $input) ? (string)$input['relay_url'] : null,
+            array_key_exists('relay_secret', $input) ? (string)$input['relay_secret'] : null
+        );
 
         if (empty($code)) {
             http_response_code(400);
@@ -3829,7 +4231,7 @@ if (strpos($route, '/admin/aviabit') === 0) {
             $url = trim($input['url_nordwind'] ?? getSystemSetting('aviabit_url_nordwind', 'https://aviabit.nordwindairlines.ru'));
         }
 
-        $res = testAviaBitAuth($url, $u, $p, $code);
+        $res = testAviaBitAuth($url, $u, $p, $code, $relayCfg);
         if (!empty($res['ok'])) {
             logSystemEvent('INFO', 'system', "Успешное 2FA-подтверждение сессии AviaBit ($airline) администратором '{$authUser['username']}'", null, $authUser['id'], $authUser['username'], getClientIp());
         } else {

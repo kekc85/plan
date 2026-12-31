@@ -16,7 +16,8 @@ import {
   isRenDeparture,
   normalizePlaneType,
   detectPlaneType,
-  isIntegratedSuiteContour
+  isIntegratedSuiteContour,
+  resolveYearForDayMonth
 } from '../utils/validators';
 import { getSafeUnreadChanges, TRACKED_AVIABIT_FIELDS, formatFlightChangesTooltip } from '../utils/deltaSync';
 import { lookupFleetWb, getAircraftMtow } from '../utils/fleetWbLookup';
@@ -439,7 +440,7 @@ function FlightRow({
     if (date && date.includes('.')) {
       const p = date.split('.');
       if (p.length === 2) {
-        const year = new Date().getFullYear();
+        const year = resolveYearForDayMonth(parseInt(p[0], 10), parseInt(p[1], 10));
         date = `${year}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`;
       } else if (p.length === 3) {
         date = `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`;
@@ -551,7 +552,7 @@ function FlightRow({
     if (date && date.includes('.')) {
       const p = date.split('.');
       if (p.length === 2) {
-        const year = new Date().getFullYear();
+        const year = resolveYearForDayMonth(parseInt(p[0], 10), parseInt(p[1], 10));
         date = `${year}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`;
       } else if (p.length === 3) {
         date = `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`;

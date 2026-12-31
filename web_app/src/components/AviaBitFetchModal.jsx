@@ -131,7 +131,8 @@ export default function AviaBitFetchModal({
       time_to: timeTo,
       airline: airline,
       filter_name: 'WBGarantiya',
-      allowed_departures: activeAirportCodes
+      allowed_departures: activeAirportCodes,
+      force_refresh: true
     };
 
     try {

@@ -946,6 +946,9 @@ export default function App() {
       };
 
       const result = await fetchAviaBitSchedule(payload);
+      if (result && result.success === false) {
+        throw new Error(result.message || 'Не удалось получить данные от AviaBit');
+      }
       if (result && result.success && Array.isArray(result.flights) && result.flights.length > 0) {
         hasUserModifiedRef.current = true;
         setFlights(prevFlights => {

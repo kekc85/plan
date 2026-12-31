@@ -51,11 +51,26 @@ async function request(endpoint, options = {}) {
     delete headers['Content-Type'];
   }
 
-  const response = await fetch(url, {
-    cache: 'no-store',
-    ...options,
-    headers
-  });
+  const timeoutMs = options.timeoutMs || (endpoint.includes('/fetch_schedule') ? 75000 : 30000);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  let response;
+  try {
+    response = await fetch(url, {
+      cache: 'no-store',
+      ...options,
+      headers,
+      signal: options.signal || (controller ? controller.signal : undefined)
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error('Превышено время ожидания ответа от сервера (таймаут)');
+    }
+    throw err;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 
 
   if (response.status === 401 && !endpoint.includes('/auth/login')) {
@@ -67,12 +82,12 @@ async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    let errorDetail = 'Ошибка сетевого запроса';
+    let errorDetail = `Ошибка сервера (HTTP ${response.status})`;
     try {
       const errJson = await response.json();
       errorDetail = errJson.detail || errJson.message || errorDetail;
     } catch {
-      errorDetail = response.statusText || errorDetail;
+      errorDetail = `Ошибка сервера (HTTP ${response.status})`;
     }
     throw new Error(errorDetail);
   }
@@ -442,6 +457,13 @@ export async function adminUpdateAviabitSettings(payload) {
 
 export async function adminTestAviabit(payload) {
   return request('/admin/aviabit/test', {
+    method: 'POST',
+    body: JSON.stringify(payload || {})
+  });
+}
+
+export async function adminTestAviabitRelay(payload) {
+  return request('/admin/aviabit/test_relay', {
     method: 'POST',
     body: JSON.stringify(payload || {})
   });
